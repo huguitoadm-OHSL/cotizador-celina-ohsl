@@ -83,9 +83,9 @@ const fechaLegible = (iso: string) => iso.split('-').reverse().join('/');
 const PROMOCION = {
   desde: '2026-11-01',
   contado: {
-    '1': { pct: 0.18, label: 'Venta al contado (cliente nuevo)' },
-    '5': { pct: 0.15, label: 'Liquidación en 5 días (cliente nuevo)' },
-    '30': { pct: 0.10, label: 'Liquidación en 30 días (cliente nuevo)' }
+    '1': { pct: 0.22, label: 'Venta al contado (cliente nuevo)' },
+    '5': { pct: 0.18, label: 'Liquidación en 5 días (cliente nuevo)' },
+    '30': { pct: 0.12, label: 'Liquidación en 30 días (cliente nuevo)' }
   } as Record<string, { pct: number; label: string }>
 };
 
@@ -99,7 +99,7 @@ const obtenerIndiceTramoValor = (valorTotal: number): number => {
   return 5;
 };
 
-const DESCUENTOS_PLAZO_POR_TRAMO = [250, 500, 800, 1200, 1500, 1800];
+const DESCUENTOS_PLAZO_POR_TRAMO = [350, 700, 1100, 1600, 2000, 2500];
 
 const descuentoCreditoPorValor = (valorTotal: number): number => {
   const idx = obtenerIndiceTramoValor(valorTotal);
