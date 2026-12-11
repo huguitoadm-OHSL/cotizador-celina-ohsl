@@ -1,4 +1,4 @@
-// Celina Quantum v3.0 · Edición Noviembre 2026
+// Celina Quantum v3.0 · Edición Diciembre 2026
 // Reemplazar src/App.tsx. Conserva las fuentes API/lotes.json y los GeoJSON de public/.
 // Compatible con react-map-gl 7 (entrada /maplibre) y maplibre-gl 4.
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
@@ -68,7 +68,7 @@ const ALIAS_PROYECTOS: Record<string, string[]> = {
 };
 
 // ============================================================================
-// MOTOR DE REGLAS COMERCIALES: CAMPAÑA NOVIEMBRE 2026
+// MOTOR DE REGLAS COMERCIALES: CAMPAÑA DICIEMBRE 2026
 // ============================================================================
 const fechaBolivia = () =>
   new Intl.DateTimeFormat('sv-SE', {
@@ -893,7 +893,7 @@ export default function App() {
   }, [modoBD, uv, mzn, lote, lotesDelProyecto]); 
 
   // ============================================================================
-  // MOTOR DE CÁLCULO FINANCIERO DETERMINISTA (CAMPAÑA NOVIEMBRE 2026)
+  // MOTOR DE CÁLCULO FINANCIERO DETERMINISTA (CAMPAÑA DICIEMBRE 2026)
   // ============================================================================
   const calcular = () => {
     const sup = Number(superficie) || 0; 
@@ -1099,7 +1099,7 @@ export default function App() {
     if (!resultado) return '';
     const r = resultado;
     const destinatario = r.nombreCliente ? `*${r.nombreCliente}*` : `*[Nombre_Cliente]*`;
-    const saludo = `Hola ${destinatario}, te comparto la propuesta oficial de inversión con los beneficios de nuestra *Campaña Noviembre 2026*:\n\n`;
+    const saludo = `Hola ${destinatario}, te comparto la propuesta oficial de inversión con los beneficios de nuestra *Campaña Diciembre 2026*:\n\n`;
     const catLine = r.categoria && r.categoria !== 'ESTÁNDAR' ? `🏷️ *Categoría:* ${r.categoria}\n` : '';
     const encabezado = `📍 *Proyecto:* ${r.proyecto}\n📐 *Ubicación:* UV ${r.uv || '-'} | MZN ${r.mzn || '-'} | Lote ${r.lote || '-'} (${r.superficie} m²)\n${catLine}💎 *Precio de lista:* US$ ${r.valorOriginal}\n📅 *TC Referencial (${fechaLegible(r.fechaTC)}):* Bs ${r.tcOriginal.toFixed(2)}\n\n`;
 
@@ -1203,7 +1203,7 @@ export default function App() {
               Celina <span className="text-transparent bg-clip-text bg-gradient-to-r from-white to-sky-400">Quantum</span>
             </h1>
             <p className="text-sky-400 text-xs uppercase tracking-[0.2em] font-black mb-8 border border-sky-500/30 bg-sky-950/40 px-4 py-1.5 rounded-full">
-              Asesores · Campaña Noviembre 2026
+              Asesores · Campaña Diciembre 2026
             </p>
             <form onSubmit={handleLogin} className="w-full space-y-6 relative z-10">
               <div className="relative">
@@ -1296,7 +1296,7 @@ export default function App() {
           <div className="quantum-hero-content">
             <div className="quantum-eyebrow"><span /> PLATAFORMA COMERCIAL / ASESORES</div>
             <h1><span>CELINA</span><strong>QUANTUM<span className="quantum-dot">.</span></strong></h1>
-            <p>Motor predictivo y espacial.<br className="sm:hidden" /> Campaña Oficial de Descuentos · Noviembre 2026.</p>
+            <p>Motor predictivo y espacial.<br className="sm:hidden" /> Campaña Oficial de Descuentos · Diciembre 2026.</p>
             <div className="quantum-modules">
               <span><MapPin size={14} /> EXPLORA</span>
               <span><Calculator size={14} /> COTIZA</span>
@@ -1328,7 +1328,7 @@ export default function App() {
         <div className="mb-6 rounded-2xl border border-sky-500/25 bg-slate-900/70 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
           <div>
             <p className="text-sky-300 font-bold text-sm flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-cyan-400" /> Campaña Descuentos de Celina · Noviembre 2026
+              <Sparkles className="w-4 h-4 text-cyan-400" /> Campaña Descuentos de Celina · Diciembre 2026
             </p>
             <p className="text-slate-400 text-xs mt-1">
               Contado: 18% (al contado), 15% (5 días), 10% (30 días) · Plazos: Descuento por tramo ($250 a $1.800) + Bono Anexo III
@@ -1622,7 +1622,7 @@ export default function App() {
                     <div className="p-1.5 rounded-lg border bg-cyan-900/50 border-cyan-500/50 shrink-0">
                       <Gift className="w-4 h-4 text-cyan-300" />
                     </div>
-                    {tipoCotizacion === 'contado' ? '1. Venta al Contado (Noviembre 2026)' : '2 y 3. Campaña Venta a Plazos + Anexo III'}
+                    {tipoCotizacion === 'contado' ? '1. Venta al Contado (Diciembre 2026)' : '2 y 3. Campaña Venta a Plazos + Anexo III'}
                   </div>
                   
                   <div className="relative z-10">
@@ -1656,7 +1656,7 @@ export default function App() {
                               onChange={e => setAplicarDescuentoCredito(e.target.checked)}
                               className="w-4 h-4 rounded bg-slate-900 border-slate-600 accent-cyan-500 shrink-0"
                             />
-                            Aplicar Beneficios Campaña Noviembre 2026
+                            Aplicar Beneficios Campaña Diciembre 2026
                           </label>
                           <span className="text-xs font-black text-cyan-400 bg-cyan-950/60 px-2.5 py-1 rounded-lg border border-cyan-500/30">
                             Total: -$us {formatMoney(descuentoCreditoTotalActual)}
@@ -1811,7 +1811,7 @@ export default function App() {
                   {isCalculating ? "Calculando Escenarios..." : "Simulador Financiero Quantum"}
                 </h3>
                 <p className="text-sm sm:text-base max-w-md text-slate-400 font-medium leading-relaxed px-2">
-                  Selecciona el lote o ingresa las dimensiones para proyectar la inversión con las condiciones vigentes de Noviembre 2026.
+                  Selecciona el lote o ingresa las dimensiones para proyectar la inversión con las condiciones vigentes de Diciembre 2026.
                 </p>
               </div>
             ) : (
@@ -2080,7 +2080,7 @@ export default function App() {
         </div>
         
         <footer className="quantum-footer no-print">
-          <span>CELINA <strong>QUANTUM v3.0</strong> · Campaña Noviembre 2026</span>
+          <span>CELINA <strong>QUANTUM v3.0</strong> · Campaña Diciembre 2026</span>
           <span>Arquitectura y Desarrollo · <strong>OSCAR SARAVIA ®</strong></span>
         </footer>
       </div>
