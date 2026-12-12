@@ -538,7 +538,7 @@ export default function App() {
   const [cargandoBD, setCargandoBD] = useState(true);
   const [usarBD, setUsarBD] = useState(true);
   const [tipoCotizacion, setTipoCotizacion] = useState<"credito" | "contado">("credito"); 
-  const [tcFlexible, setTcFlexible] = useState(12.05);
+  const [tcFlexible, setTcFlexible] = useState(11.91);
   const [fechaTC, setFechaTC] = useState(fechaBolivia());
   const [primerMesPago, setPrimerMesPago] = useState(siguienteMes()); 
   
@@ -1331,7 +1331,7 @@ export default function App() {
               <Sparkles className="w-4 h-4 text-cyan-400" /> Campaña Descuentos de Celina · Diciembre 2026
             </p>
             <p className="text-slate-400 text-xs mt-1">
-              Contado: 18% (al contado), 15% (5 días), 10% (30 días) · Plazos: Descuento por tramo ($250 a $1.800) + Bono Anexo III
+              Contado: 22% (al contado), 18% (5 días), 12% (30 días) · Plazos: Descuento por tramo ($250 a $1.800) + Bono Anexo III
             </p>
           </div>
           <label className="text-xs text-slate-300">
@@ -1637,9 +1637,9 @@ export default function App() {
                             onChange={(e) => setPlazoLiquidacion(e.target.value)} 
                             className="w-full bg-[#080d15] border border-sky-500/50 text-sky-100 rounded-xl p-3.5 outline-none font-bold text-xs sm:text-sm appearance-none cursor-pointer focus:border-sky-400" 
                           >
-                            <option value="1">{`Venta al contado (-18% | TC equiv: Bs ${(tcFlexible * 0.82).toFixed(2)})`}</option>
-                            <option value="5">{`Liquidación en 5 días (-15% | TC equiv: Bs ${(tcFlexible * 0.85).toFixed(2)})`}</option>
-                            <option value="30">{`Liquidación en 30 días (-10% | TC equiv: Bs ${(tcFlexible * 0.90).toFixed(2)})`}</option>
+                            <option value="1">{`Venta al contado (-22% | TC equiv: Bs ${(tcFlexible * 0.78).toFixed(2)})`}</option>
+                            <option value="5">{`Liquidación en 5 días (-18% | TC equiv: Bs ${(tcFlexible * 0.82).toFixed(2)})`}</option>
+                            <option value="30">{`Liquidación en 30 días (-12% | TC equiv: Bs ${(tcFlexible * 0.88).toFixed(2)})`}</option>
                           </select>
                           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-sky-500">
                             <ChevronDown className="w-5 h-5" />
@@ -1825,7 +1825,7 @@ export default function App() {
                   </h2>
                   <span className="border text-[10px] font-black px-4 py-2 rounded-full uppercase tracking-widest flex items-center justify-center gap-2 bg-cyan-950/60 text-cyan-400 border-cyan-500/50">
                     <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span> 
-                    {resultado.tipoCotizacion === 'contado' ? resultado.plazoLiquidacionVisual : 'Venta a Plazos · Campaña Nov 2026'}
+                    {resultado.tipoCotizacion === 'contado' ? resultado.plazoLiquidacionVisual : 'Venta a Plazos · Campaña Dic 2026'}
                   </span>
                 </div>
                 
