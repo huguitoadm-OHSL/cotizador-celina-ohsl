@@ -1,160 +1,219 @@
-// Celina Quantum v3.0 · Edición Diciembre 2026
-// Reemplazar src/App.tsx. Conserva las fuentes API/lotes.json y los GeoJSON de public/.
-// Compatible con react-map-gl 7 (entrada /maplibre) y maplibre-gl 4.
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { 
-  Calculator, Send, Map as MapIcon, DollarSign, Percent, Calendar, 
-  CheckCircle2, Building2, ChevronRight, FileText, MapPin, Gift, TrendingUp, 
-  ShieldCheck, ChevronDown, Database, Edit2, LayoutTemplate, Loader2, 
-  AlertCircle, Scale, Activity, Wallet, CreditCard, Lock, Unlock,
-  Maximize, Minimize, Eye, Crosshair, Server, Timer, Sparkles, User
-} from "lucide-react";
-import MapGL, { Source, Layer, GeolocateControl, NavigationControl } from 'react-map-gl/maplibre';
+// ════════════════════════════════════════════════════════════════════════════
+// CELINA QUANTUM 4.0 · INTELLIGENCE EDITION — archivo único (reemplaza src/App.tsx)
+// Generado el 18/12/2026 a partir de la versión modular, verificada con tsc, build y pruebas.
+//
+// Dependencias: las mismas de v3.0 (react, react-map-gl 7 /maplibre, maplibre-gl 4, lucide-react, Tailwind).
+// Conserva: API simulador.data-gc.net, /lotes.json (+ respaldo GitHub) y los planos GeoJSON de public/.
+// Los estilos globales y la fuente se inyectan desde este mismo archivo (no hace falta tocar index.css).
+//
+// AJUSTES COMERCIALES → sección "config/commercial.ts" (tipo de cambio, campañas, proyectos excluidos).
+// ACCESO: las claves de v3.0 ya no están en texto plano (hash PBKDF2), pero sigue siendo verificación en el
+// navegador: NO es seguridad real. Rotar las claves al migrar a un servidor (VITE_AUTH_MODE=server).
+// ════════════════════════════════════════════════════════════════════════════
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import MapGL, { GeolocateControl, Layer, type LayerProps, type MapLayerMouseEvent, type MapRef, NavigationControl, Source } from 'react-map-gl/maplibre';
 import maplibregl from 'maplibre-gl';
+import { AlertCircle, Calculator, Calendar, CheckCircle2, ChevronDown, Compass, Crosshair, Database, Edit2, Eye, FileText, Info, Landmark, Layers, Link2, Loader2, Lock, LogOut, MapPin, Maximize, Minimize, Printer, RefreshCw, RotateCcw, Ruler, Search, Send, Server, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Tag, Unlock, X } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-// ============================================================================
-// BASE DE DATOS DE REGIONALES Y PROYECTOS
-// ============================================================================
-const PROYECTOS_POR_REGIONAL: Record<string, string[]> = {
-  "SANTA CRUZ": [
-    "URUBÓ NORTE", "ROSA RODALI", "CELINA PAILÓN", "EL ENCANTO", "EL ENCANTO FASE 2",
-    "SANTA ROSA - FASE 1", "SANTA ROSA - FASE 2", "SANTA ROSA - FASE 3", "TAMARINDO",
-    "JARDINES DEL BOSQUE", "EL PORVENIR", "EL PORVENIR FASE 2"
+
+// ══════════════════════════════════════════════════════════════════════
+// Entorno y estilos globales (antes en index.css)
+// ══════════════════════════════════════════════════════════════════════
+const ENV: { VITE_AUTH_MODE?: string; VITE_AUDIT_ENDPOINT?: string } =
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
+
+const CSS_GLOBAL = `html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  background: #050d18;
+}
+body {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #0f172a;
+  background: #050d18;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+}
+/* iOS: 16 px mínimo para evitar zoom al enfocar */
+input, textarea, select { font-size: 16px; }
+@media (min-width: 1024px) and (pointer: fine) { input, textarea, select { font-size: 14px; } }
+
+button, a, [role="button"], label, select, summary { touch-action: manipulation; }
+button, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button:active:not(:disabled) { transform: scale(0.98); }
+button { transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms, border-color 120ms, color 120ms; }
+
+:focus-visible { outline: 2px solid #2f6bff; outline-offset: 2px; }
+
+.num { font-variant-numeric: tabular-nums; }
+.safe-b { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.safe-t { padding-top: env(safe-area-inset-top, 0px); }
+.scroll-contain { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+.maplibregl-ctrl-bottom-right { margin-bottom: 8px; }
+.maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; }
+
+/* ───────── Impresión: solo la hoja de cotización ───────── */
+.print-only { display: none; }
+@media print {
+  body * { visibility: hidden !important; }
+  .print-only, .print-only * { visibility: visible !important; }
+  .print-only { display: block !important; position: absolute; inset: 0; background: #fff; color: #0f172a; padding: 24px; }
+  @page { margin: 12mm; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+.h-dvh { height: 100vh; height: 100dvh; }`;
+
+function EstilosGlobales() {
+  useEffect(() => {
+    if (!document.getElementById('cq-fuente')) {
+      const link = document.createElement('link');
+      link.id = 'cq-fuente';
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
+      document.head.appendChild(link);
+    }
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (meta && !/viewport-fit=cover/.test(meta.getAttribute('content') || '')) {
+      meta.setAttribute('content', (meta.getAttribute('content') || 'width=device-width, initial-scale=1') + ', viewport-fit=cover');
+    }
+  }, []);
+  return <style>{CSS_GLOBAL}</style>;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// config/maps.ts
+// ══════════════════════════════════════════════════════════════════════
+// Configuración cartográfica. Cambiar aquí la fuente satelital NO requiere tocar componentes.
+export const ESTILO_BASE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+
+/** Estilo mínimo local: se usa si el estilo vectorial remoto no carga (tolerancia a fallos). */
+export const ESTILO_RESPALDO = {
+  version: 8 as const,
+  sources: {},
+  glyphs: 'https://basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf',
+  layers: [{ id: 'fondo', type: 'background' as const, paint: { 'background-color': '#0a1626' } }]
+};
+
+export const FUENTE_TEXTO = ['Open Sans Regular'];
+
+export interface FuenteSatelital {
+  id: string;
+  nombre: string;
+  tiles: string[];
+  maxzoom: number;
+  attribution: string;
+  /** Nota de licencia para el informe/UI de administración. */
+  nota: string;
+}
+
+export const FUENTES_SATELITALES: Record<string, FuenteSatelital> = {
+  // Fuente usada por v3.0 (se mantiene para no cambiar el comportamiento sin autorización).
+  'google-no-oficial': {
+    id: 'google-no-oficial',
+    nombre: 'Google (endpoint no documentado)',
+    tiles: ['https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'],
+    maxzoom: 20,
+    attribution: 'Imágenes © Google',
+    nota: 'Endpoint no documentado de Google: la política de Map Tiles API exige acuerdo con Google. Riesgo de licencia/bloqueo.'
+  },
+  'esri-world-imagery': {
+    id: 'esri-world-imagery',
+    nombre: 'Esri World Imagery',
+    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    maxzoom: 19,
+    attribution: 'Imágenes © Esri, Maxar, Earthstar Geographics y la comunidad GIS',
+    nota: 'El uso comercial requiere licencia/suscripción de Esri. No activar sin autorización.'
+  }
+};
+
+/** Fuente activa. Cambiar a 'esri-world-imagery' solo con autorización del propietario. */
+export const FUENTE_SATELITAL_ACTIVA = 'google-no-oficial';
+
+export const CENTRO_INICIAL = { longitude: -63.2435, latitude: -17.3635, zoom: 12 };
+
+// ══════════════════════════════════════════════════════════════════════
+// config/projects.ts
+// ══════════════════════════════════════════════════════════════════════
+// Catálogo de regionales y proyectos (sin cambios respecto de v3.0).
+export const PROYECTOS_POR_REGIONAL: Record<string, string[]> = {
+  'SANTA CRUZ': [
+    'URUBÓ NORTE', 'ROSA RODALI', 'CELINA PAILÓN', 'EL ENCANTO', 'EL ENCANTO FASE 2',
+    'SANTA ROSA - FASE 1', 'SANTA ROSA - FASE 2', 'SANTA ROSA - FASE 3', 'TAMARINDO',
+    'JARDINES DEL BOSQUE', 'EL PORVENIR', 'EL PORVENIR FASE 2'
   ],
-  "MONTERO": [
-    "MUYURINA", "LOS JARDINES", "EL RENACER", "CELINA 3", "CELINA 4", "CELINA 5",
-    "RANCHO NUEVO", "CELINA X", "CAÑAVERAL", "SANTA FE", "VILLA BELLA VIVIENDAS"
+  MONTERO: [
+    'MUYURINA', 'LOS JARDINES', 'EL RENACER', 'CELINA 3', 'CELINA 4', 'CELINA 5',
+    'RANCHO NUEVO', 'CELINA X', 'CAÑAVERAL', 'SANTA FE', 'VILLA BELLA VIVIENDAS'
   ],
-  "SATÉLITE NORTE": [
-    "CELINA 7 FASE 3", "CELINA 8", "CLARA CHUCHIO", "SAN JORGE",
-    "CELINA VII FASE 1", "CELINA VII FASE 2", "PRADERAS DEL NORTE", "NARANJAL III", "CELINA II"
+  'SATÉLITE NORTE': [
+    'CELINA 7 FASE 3', 'CELINA 8', 'CLARA CHUCHIO', 'SAN JORGE',
+    'CELINA VII FASE 1', 'CELINA VII FASE 2', 'PRADERAS DEL NORTE', 'NARANJAL III', 'CELINA II'
   ]
 };
 
-const ALIAS_PROYECTOS: Record<string, string[]> = {
-  "URUBÓ NORTE": ["CELINA URUBO DEL NORTE", "URUBO NORTE"],
-  "ROSA RODALI": ["ROSA RODALI", "ROSA DE RODALI", "CELINA ROSA RODALI"],
-  "CELINA PAILÓN": ["CELINA PAILON", "PAILON"],
-  "EL ENCANTO": ["EL ENCANTO", "CELINA EL ENCANTO"],
-  "EL ENCANTO FASE 2": ["EL ENCANTO FASE 2", "EL ENCANTO 2", "EL ENCANTO FASE II", "CELINA EL ENCANTO FASE 2"],
-  "SANTA ROSA - FASE 1": ["SANTA ROSA FASE 1", "SANTA ROSA - FASE 1", "SANTA ROSA 1"],
-  "SANTA ROSA - FASE 2": ["SANTA ROSA FASE 2", "SANTA ROSA - FASE 2", "SANTA ROSA 2"],
-  "SANTA ROSA - FASE 3": ["SANTA ROSA FASE 3", "SANTA ROSA - FASE 3", "SANTA ROSA 3"],
-  "TAMARINDO": ["TAMARINDO", "CELINA TAMARINDO"],
-  "JARDINES DEL BOSQUE": ["JARDINES DEL BOSQUE"],
-  "EL PORVENIR": ["EL PORVENIR", "CELINA EL PORVENIR"],
-  "EL PORVENIR FASE 2": ["EL PORVENIR FASE 2", "EL PORVENIR 2", "EL PORVENIR FASE II", "CELINA EL PORVENIR FASE 2"],
-  "MUYURINA": ["CELINA MUYURINA", "MUYURINA"],
-  "LOS JARDINES": ["LOS JARDINES", "CELINA LOS JARDINES"],
-  "EL RENACER": ["EL RENACER", "CELINA EL RENACER"],
-  "CELINA 3": ["CELINA III", "CELINA 3"],
-  "CELINA 4": ["CELINA IV", "CELINA 4"],
-  "CELINA 5": ["CELINA V", "CELINA 5"],
-  "RANCHO NUEVO": ["CELINA - RANCHO NUEVO", "RANCHO NUEVO", "CELINA RANCHO NUEVO"],
-  "CELINA X": ["CELINA X", "CELINA 10"],
-  "CAÑAVERAL": ["CAÑAVERAL", "CELINA CAÑAVERAL"],
-  "SANTA FE": ["CELINA SANTA FE", "SANTA FE"],
-  "VILLA BELLA VIVIENDAS": ["VILLA BELLA", "VILLA BELLA VIVIENDAS"],
-  "CELINA 7 FASE 3": ["CELINA VII FASE 3", "CELINA 7 FASE 3"],
-  "CELINA 8": ["CELINA 8", "CELINA VIII"],
-  "CLARA CHUCHIO": ["CELINA CLARA CHUCHIO", "CLARA CHUCHIO"],
-  "SAN JORGE": ["SAN JORGE", "CELINA SAN JORGE"],
-  "CELINA VII FASE 1": ["CELINA VII FASE 1", "CELINA 7 FASE 1"],
-  "CELINA VII FASE 2": ["CELINA VII FASE 2", "CELINA 7 FASE 2"],
-  "PRADERAS DEL NORTE": ["PRADERAS DEL NORTE", "CELINA PRADERAS DEL NORTE"],
-  "NARANJAL III": ["NARANJAL III", "NARANJAL 3"],
-  "CELINA II": ["CELINA II", "CELINA 2"]
+export const ALIAS_PROYECTOS: Record<string, string[]> = {
+  'URUBÓ NORTE': ['CELINA URUBO DEL NORTE', 'URUBO NORTE'],
+  'ROSA RODALI': ['ROSA RODALI', 'ROSA DE RODALI', 'CELINA ROSA RODALI'],
+  'CELINA PAILÓN': ['CELINA PAILON', 'PAILON'],
+  'EL ENCANTO': ['EL ENCANTO', 'CELINA EL ENCANTO'],
+  'EL ENCANTO FASE 2': ['EL ENCANTO FASE 2', 'EL ENCANTO 2', 'EL ENCANTO FASE II', 'CELINA EL ENCANTO FASE 2'],
+  'SANTA ROSA - FASE 1': ['SANTA ROSA FASE 1', 'SANTA ROSA - FASE 1', 'SANTA ROSA 1'],
+  'SANTA ROSA - FASE 2': ['SANTA ROSA FASE 2', 'SANTA ROSA - FASE 2', 'SANTA ROSA 2'],
+  'SANTA ROSA - FASE 3': ['SANTA ROSA FASE 3', 'SANTA ROSA - FASE 3', 'SANTA ROSA 3'],
+  TAMARINDO: ['TAMARINDO', 'CELINA TAMARINDO'],
+  'JARDINES DEL BOSQUE': ['JARDINES DEL BOSQUE'],
+  'EL PORVENIR': ['EL PORVENIR', 'CELINA EL PORVENIR'],
+  'EL PORVENIR FASE 2': ['EL PORVENIR FASE 2', 'EL PORVENIR 2', 'EL PORVENIR FASE II', 'CELINA EL PORVENIR FASE 2'],
+  MUYURINA: ['CELINA MUYURINA', 'MUYURINA'],
+  'LOS JARDINES': ['LOS JARDINES', 'CELINA LOS JARDINES'],
+  'EL RENACER': ['EL RENACER', 'CELINA EL RENACER'],
+  'CELINA 3': ['CELINA III', 'CELINA 3'],
+  'CELINA 4': ['CELINA IV', 'CELINA 4'],
+  'CELINA 5': ['CELINA V', 'CELINA 5'],
+  'RANCHO NUEVO': ['CELINA - RANCHO NUEVO', 'RANCHO NUEVO', 'CELINA RANCHO NUEVO'],
+  'CELINA X': ['CELINA X', 'CELINA 10'],
+  CAÑAVERAL: ['CAÑAVERAL', 'CELINA CAÑAVERAL'],
+  'SANTA FE': ['CELINA SANTA FE', 'SANTA FE'],
+  'VILLA BELLA VIVIENDAS': ['VILLA BELLA', 'VILLA BELLA VIVIENDAS'],
+  'CELINA 7 FASE 3': ['CELINA VII FASE 3', 'CELINA 7 FASE 3'],
+  'CELINA 8': ['CELINA 8', 'CELINA VIII'],
+  'CLARA CHUCHIO': ['CELINA CLARA CHUCHIO', 'CLARA CHUCHIO'],
+  'SAN JORGE': ['SAN JORGE', 'CELINA SAN JORGE'],
+  'CELINA VII FASE 1': ['CELINA VII FASE 1', 'CELINA 7 FASE 1'],
+  'CELINA VII FASE 2': ['CELINA VII FASE 2', 'CELINA 7 FASE 2'],
+  'PRADERAS DEL NORTE': ['PRADERAS DEL NORTE', 'CELINA PRADERAS DEL NORTE'],
+  'NARANJAL III': ['NARANJAL III', 'NARANJAL 3'],
+  'CELINA II': ['CELINA II', 'CELINA 2']
 };
 
-// ============================================================================
-// MOTOR DE REGLAS COMERCIALES: CAMPAÑA DICIEMBRE 2026
-// ============================================================================
-const fechaBolivia = () =>
-  new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'America/La_Paz',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
-
-const fechaLegible = (iso: string) => iso.split('-').reverse().join('/');
-
-const PROMOCION = {
-  desde: '2026-11-01',
-  contado: {
-    '1': { pct: 0.22, label: 'Venta al contado (cliente nuevo)' },
-    '5': { pct: 0.18, label: 'Liquidación en 5 días (cliente nuevo)' },
-    '30': { pct: 0.12, label: 'Liquidación en 30 días (cliente nuevo)' }
-  } as Record<string, { pct: number; label: string }>
-};
-
-const obtenerIndiceTramoValor = (valorTotal: number): number => {
-  if (!Number.isFinite(valorTotal) || valorTotal <= 0) return -1;
-  if (valorTotal <= 7500) return 0;
-  if (valorTotal <= 15000) return 1;
-  if (valorTotal <= 22500) return 2;
-  if (valorTotal <= 30000) return 3;
-  if (valorTotal <= 45000) return 4;
-  return 5;
-};
-
-const DESCUENTOS_PLAZO_POR_TRAMO = [350, 700, 1100, 1600, 2000, 2500];
-
-const descuentoCreditoPorValor = (valorTotal: number): number => {
-  const idx = obtenerIndiceTramoValor(valorTotal);
-  return idx >= 0 ? DESCUENTOS_PLAZO_POR_TRAMO[idx] : 0;
-};
-
-export type EscalaIncremento = 'ninguno' | '3_599' | '6_799' | '8_mas';
-
-const MATRIZ_ANEXO_III: Record<Exclude<EscalaIncremento, 'ninguno'>, number[]> = {
-  '3_599': [100, 170, 270, 400, 500, 600],
-  '6_799': [150, 250, 400, 600, 750, 900],
-  '8_mas': [200, 330, 530, 800, 1000, 1200]
-};
-
-const ETIQUETAS_ANEXO_III: Record<EscalaIncremento, string> = {
-  'ninguno': 'Sin incremento adicional',
-  '3_599': 'Incremento de 3% a 5,99% (+pp)',
-  '6_799': 'Incremento de 6% a 7,99% (+pp)',
-  '8_mas': 'Incremento de 8% o más (+pp)'
-};
-
-const descuentoPorIncrementoInicial = (valorTotal: number, escala: EscalaIncremento): number => {
-  if (escala === 'ninguno') return 0;
-  const idx = obtenerIndiceTramoValor(valorTotal);
-  if (idx < 0) return 0;
-  return MATRIZ_ANEXO_III[escala]?.[idx] || 0;
-};
-
-const clasificarIncrementoPuntos = (puntosAdicionales: number): EscalaIncremento => {
-  if (!Number.isFinite(puntosAdicionales) || puntosAdicionales < 3) return 'ninguno';
-  if (puntosAdicionales < 6) return '3_599';
-  if (puntosAdicionales < 8) return '6_799';
-  return '8_mas';
-};
-
-const siguienteMes = () => {
-  const [y, m] = fechaBolivia().split('-').map(Number);
-  return `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}`;
-};
-
-const archivoPlano = (proyecto: string) => {
+/** Nombre exacto del archivo GeoJSON (misma convención de v3.0). */
+export const archivoPlano = (proyecto: string): string => {
   const especiales: Record<string, string> = {
     'URUBÓ NORTE': 'urubó_norte.geojson',
     'SANTA ROSA - FASE 1': 'santa_rosa_-_fase_1.geojson',
     'SANTA ROSA - FASE 2': 'santa_rosa_-_fase_2.geojson',
     'SANTA ROSA - FASE 3': 'santa_rosa_-_fase_3.geojson'
   };
-  const nombreArchivo = especiales[proyecto] || `${proyecto.toLowerCase().replace(/\s+/g, '_')}.geojson`;
-  return '/' + encodeURIComponent(nombreArchivo);
+  const nombre = especiales[proyecto] || `${proyecto.toLowerCase().replace(/\s+/g, '_')}.geojson`;
+  return '/' + encodeURIComponent(nombre);
 };
 
-// ============================================================================
-// INTERFACES DE DATOS ESTRUCTURADOS Y CACHÉ EN MEMORIA
-// ============================================================================
-interface LoteData {
+// ══════════════════════════════════════════════════════════════════════
+// types/index.ts
+// ══════════════════════════════════════════════════════════════════════
+export type ProjectKind = 'general' | 'muyurina' | 'jardines' | 'excluido' | 'desconocido';
+
+export interface LoteData {
+  /** Identificador único: PROYECTO|UV|MZN|LOTE (proyecto canónico, normalizado). */
+  id: string;
   proyecto: string;
   uv: string;
   mzn: string;
@@ -170,233 +229,633 @@ interface LoteData {
   api_initial_valor: number;
 }
 
-interface ResultadoData {
-  nombreCliente: string;
-  fechaTC: string;
-  primerMesPago: string;
-  tipoCotizacion: string;
-  regional: string;
+export type InventorySource = 'api' | 'local' | 'github';
+
+export interface InventorySnapshot {
   proyecto: string;
-  uv: string;
-  mzn: string;
-  lote: string;
-  superficie: number;
-  categoria: string;
-  valorOriginalRaw: number;
-  valorOriginal: string;
-  valorFinal: string;
-  valorFinalBs: string;
-  ahorroTotalRaw: number;
-  ahorroTotal: string;
-  inicialRaw: number;
-  inicial: string;
-  inicialBs: string;
-  inicialPct: string;
-  saldoRaw: number;
-  mensualRaw: number;
-  mensual: string;
-  mensualBs: string;
-  plazo: number;
-  planPagosDetallado: { nro: number; mesLabel: string; cuotaUsd: number }[];
-  planPlazosAlternativos: { año: number; cuotaUsd: string; cuotaBs: string; isCurrent: boolean }[];
-  descPctAplicado: number;
-  tcOriginal: number;
-  tcEfectivo: number;
-  totalBsA: string;
-  totalBsB: string;
-  plazoLiquidacionVisual: string;
-  descuentoFijoAplicado: number;
-  descuentoAnexoIIIAplicado: number;
-  escalaAnexoIIILabel: string;
-  descuentoM2Equivalente: number;
-  timestampId: number;
+  lotes: LoteData[];
+  source: InventorySource;
+  /** Epoch ms en que se obtuvo el dato. */
+  fetchedAt: number;
+  /** 'conteo_api': la API no trae estado por lote, pero su conteo de lotes_libres coincide con las filas devueltas. */
+  estadoOrigen?: 'campo' | 'conteo_api';
 }
 
-const cacheLotesAPI: Record<string, LoteData[]> = {};
-let cacheLotesLocal: LoteData[] | null = null;
+export type ModoInicial = 'porcentaje' | 'monto';
+export type Modalidad = 'credito' | 'contado';
 
-// ============================================================================
-// VISOR ESPACIAL GEORREFERENCIADO
-// ============================================================================
-const MapaEspacial = React.memo(({ proyectoActivo }: { proyectoActivo: string }) => {
-  const mapRef = useRef<any>(null);
-  const geoRef = useRef<any>(null);
+// ══════════════════════════════════════════════════════════════════════
+// domain/maps/loteMatch.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * Vincula polígonos del plano GeoJSON con lotes del inventario SOLO cuando el polígono trae una
+ * identificación explícita (propiedades uv/mzn/lote o texto "UV 12 MZN 3 LOTE 5"). No se adivinan formatos.
+ */
+
+export interface IdentidadLote {
+  uv?: string;
+  mzn?: string;
+  lote?: string;
+}
+
+const norm = (v: unknown): string => {
+  const s = String(v ?? '').trim().toUpperCase();
+  return /^\d+$/.test(s) ? String(Number(s)) : s;
+};
+
+const CLAVES = {
+  uv: ['uv', 'unidad', 'unidadvecinal'],
+  mzn: ['mzn', 'mz', 'manzano', 'manzana'],
+  lote: ['lote', 'lot', 'nrolote', 'nlote', 'nro_lote']
+};
+const TEXTO = ['name', 'text', 'descripcion', 'label', 'etiqueta'];
+
+const buscar = (props: Record<string, unknown>, claves: string[]): string | undefined => {
+  for (const [k, v] of Object.entries(props)) {
+    if (claves.includes(k.trim().toLowerCase()) && String(v ?? '').trim() !== '') return norm(v);
+  }
+  return undefined;
+};
+
+export function identidadDeFeature(props: Record<string, unknown> | null | undefined): IdentidadLote | null {
+  if (!props) return null;
+  const id: IdentidadLote = {
+    uv: buscar(props, CLAVES.uv),
+    mzn: buscar(props, CLAVES.mzn),
+    lote: buscar(props, CLAVES.lote)
+  };
+  if (!id.lote) {
+    for (const [k, v] of Object.entries(props)) {
+      if (!TEXTO.includes(k.trim().toLowerCase())) continue;
+      const t = String(v ?? '').toUpperCase();
+      const uv = /\bUV\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
+      const mz = /\b(?:MZN|MZ|MANZANO|MANZANA)\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
+      const lt = /\b(?:LOTE|LT)\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
+      if (lt) return { uv: uv && norm(uv), mzn: mz && norm(mz), lote: norm(lt) };
+    }
+  }
+  return id.lote ? id : null;
+}
+
+/** Devuelve el lote del inventario solo si la coincidencia es única e inequívoca. */
+export function emparejarLote(id: IdentidadLote | null, lotes: LoteData[]): LoteData | null {
+  if (!id?.lote) return null;
+  const c = lotes.filter(
+    (l) =>
+      norm(l.lote) === id.lote &&
+      (!id.uv || norm(l.uv) === id.uv) &&
+      (!id.mzn || norm(l.mzn) === id.mzn)
+  );
+  return c.length === 1 ? c[0] : null;
+}
+
+export type EstadoVisual = 'disponible' | 'no_disponible' | 'sin_vincular';
+
+export interface PlanoEnriquecido {
+  fc: GeoJSON.FeatureCollection;
+  disponibles: number;
+  noDisponibles: number;
+  sinVincular: number;
+}
+
+export function enriquecerPlano(
+  plano: GeoJSON.FeatureCollection,
+  lotes: LoteData[],
+  esDisponible: (estado: string) => boolean,
+  loteSeleccionadoId: string | null
+): PlanoEnriquecido {
+  let d = 0, nd = 0, sv = 0;
+  const features = plano.features.map((f) => {
+    const lote = emparejarLote(identidadDeFeature(f.properties as Record<string, unknown>), lotes);
+    let _estado: EstadoVisual = 'sin_vincular';
+    if (lote) _estado = esDisponible(lote.estado) ? 'disponible' : 'no_disponible';
+    if (!lote) sv++; else if (_estado === 'disponible') d++; else nd++;
+    return {
+      ...f,
+      properties: { ...(f.properties ?? {}), _estado, _loteId: lote?.id ?? '', _sel: lote?.id === loteSeleccionadoId }
+    };
+  });
+  return { fc: { ...plano, features }, disponibles: d, noDisponibles: nd, sinVincular: sv };
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/urban/anchors.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * QUANTUM URBAN INTELLIGENCE — modelo de anclas urbanas.
+ * REGLA: solo se muestran anclas con fuente y fecha de verificación. No se inventan coordenadas,
+ * distancias por ruta ni tiempos de traslado. Una ancla inválida se descarta (no se "repara").
+ */
+export const CATEGORIAS_ANCLA = [
+  'salud', 'universidad', 'educacion', 'centro_comercial', 'supermercado', 'mercado',
+  'avenida', 'carretera', 'transporte', 'parque', 'recreacion', 'deporte',
+  'industrial', 'logistica', 'infraestructura', 'proyecto_futuro'
+] as const;
+export type CategoriaAncla = (typeof CATEGORIAS_ANCLA)[number];
+
+export const ESTADOS_ANCLA = ['existente', 'en_construccion', 'anunciado'] as const;
+export type EstadoAncla = (typeof ESTADOS_ANCLA)[number];
+
+export const META_CATEGORIA: Record<CategoriaAncla, { label: string; color: string; sigla: string }> = {
+  salud: { label: 'Salud', color: '#f87171', sigla: '+' },
+  universidad: { label: 'Universidades', color: '#a78bfa', sigla: 'U' },
+  educacion: { label: 'Unidades educativas', color: '#c4b5fd', sigla: 'E' },
+  centro_comercial: { label: 'Centros comerciales', color: '#fbbf24', sigla: 'C' },
+  supermercado: { label: 'Supermercados', color: '#fb923c', sigla: 'S' },
+  mercado: { label: 'Mercados', color: '#f59e0b', sigla: 'M' },
+  avenida: { label: 'Avenidas principales', color: '#94a3b8', sigla: 'A' },
+  carretera: { label: 'Carreteras', color: '#64748b', sigla: 'R' },
+  transporte: { label: 'Transporte público', color: '#38bdf8', sigla: 'T' },
+  parque: { label: 'Parques', color: '#4ade80', sigla: 'P' },
+  recreacion: { label: 'Áreas recreativas', color: '#86efac', sigla: 'Ó' },
+  deporte: { label: 'Centros deportivos', color: '#2dd4bf', sigla: 'D' },
+  industrial: { label: 'Zonas industriales', color: '#a8a29e', sigla: 'I' },
+  logistica: { label: 'Centros logísticos', color: '#78716c', sigla: 'L' },
+  infraestructura: { label: 'Infraestructura pública', color: '#60a5fa', sigla: 'N' },
+  proyecto_futuro: { label: 'Proyectos urbanos documentados', color: '#e879f9', sigla: 'F' }
+};
+
+export const META_ESTADO: Record<EstadoAncla, { label: string; dash: boolean }> = {
+  existente: { label: 'Existente', dash: false },
+  en_construccion: { label: 'En construcción', dash: true },
+  anunciado: { label: 'Proyecto anunciado', dash: true }
+};
+
+export const RADIOS_KM = [1, 3, 5, 10] as const;
+
+export interface Ancla {
+  id: string;
+  nombre: string;
+  categoria: CategoriaAncla;
+  estado: EstadoAncla;
+  /** Punto representativo [lng, lat] (WGS84). */
+  coord: [number, number];
+  geometry: GeoJSON.Geometry;
+  descripcion: string;
+  fuente: string;
+  urlFuente?: string;
+  fechaVerificacion: string;
+  /** 1 (menor) a 5 (mayor); si falta, 3. */
+  relevancia: number;
+  /** Distancia en metros al proyecto. */
+  distanciaM: number;
+  tipoDistancia: 'lineal' | 'ruta';
+  /** Solo si hay una fuente de ruta confiable. */
+  tiempoMin: number | null;
+}
+
+export type Coord = [number, number];
+
+export function haversineM(a: Coord, b: Coord): number {
+  const R = 6371008.8;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b[1] - a[1]);
+  const dLng = rad(b[0] - a[0]);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+const validCoord = (c: unknown): c is Coord =>
+  Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) &&
+  Math.abs(c[0] as number) <= 180 && Math.abs(c[1] as number) <= 90;
+
+function vertices(g: GeoJSON.Geometry): Coord[] {
+  switch (g.type) {
+    case 'Point': return [g.coordinates as Coord];
+    case 'LineString': return g.coordinates as Coord[];
+    case 'Polygon': return g.coordinates.flat() as Coord[];
+    default: return [];
+  }
+}
+
+/** Punto de la geometría más cercano al proyecto (los puntos son ellos mismos). */
+export function puntoRepresentativo(g: GeoJSON.Geometry, centro: Coord): Coord | null {
+  const vs = vertices(g).filter(validCoord);
+  if (!vs.length) return null;
+  if (g.type === 'Point') return vs[0];
+  if (g.type === 'Polygon') {
+    const sum = vs.reduce((a, c) => [a[0] + c[0], a[1] + c[1]], [0, 0]);
+    return [sum[0] / vs.length, sum[1] / vs.length];
+  }
+  return vs.reduce((best, c) => (haversineM(c, centro) < haversineM(best, centro) ? c : best), vs[0]);
+}
+
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+export interface ResultadoValidacion {
+  anclas: Ancla[];
+  descartadas: Array<{ id: string; motivo: string }>;
+}
+
+/** Valida un FeatureCollection de anclas. Descarta (con motivo) todo lo no verificable. */
+export function validarAnclas(data: unknown, centroProyecto: Coord): ResultadoValidacion {
+  const out: ResultadoValidacion = { anclas: [], descartadas: [] };
+  const fc = data as GeoJSON.FeatureCollection | null;
+  if (!fc || fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
+    out.descartadas.push({ id: '(archivo)', motivo: 'No es un FeatureCollection GeoJSON.' });
+    return out;
+  }
+  const ids = new Set<string>();
+  fc.features.forEach((f, i) => {
+    const p = (f?.properties ?? {}) as Record<string, unknown>;
+    const id = str(p.id) || `#${i + 1}`;
+    const fallo = (motivo: string) => out.descartadas.push({ id, motivo });
+    if (!str(p.id)) return fallo('Sin id.');
+    if (ids.has(id)) return fallo('id duplicado.');
+    if (!str(p.nombre)) return fallo('Sin nombre real.');
+    if (!(CATEGORIAS_ANCLA as readonly string[]).includes(str(p.categoria))) return fallo('Categoría no válida.');
+    if (!(ESTADOS_ANCLA as readonly string[]).includes(str(p.estado))) return fallo('Estado no válido.');
+    if (!str(p.fuente)) return fallo('Sin fuente de datos.');
+    if (!FECHA_RE.test(str(p.fecha_verificacion))) return fallo('Sin fecha de verificación (AAAA-MM-DD).');
+    if (!f.geometry) return fallo('Sin geometría.');
+    const coord = puntoRepresentativo(f.geometry, centroProyecto);
+    if (!coord) return fallo('Coordenadas inválidas.');
+    const tipo: 'lineal' | 'ruta' = str(p.tipo_distancia) === 'ruta' ? 'ruta' : 'lineal';
+    const distRuta = Number(p.distancia_m);
+    // Distancia por ruta solo si la entrega la fuente; si no, se calcula lineal.
+    const usaRuta = tipo === 'ruta' && Number.isFinite(distRuta) && distRuta > 0;
+    const tiempo = Number(p.tiempo_min);
+    ids.add(id);
+    out.anclas.push({
+      id,
+      nombre: str(p.nombre),
+      categoria: str(p.categoria) as CategoriaAncla,
+      estado: str(p.estado) as EstadoAncla,
+      coord,
+      geometry: f.geometry,
+      descripcion: str(p.descripcion),
+      fuente: str(p.fuente),
+      urlFuente: str(p.url_fuente) || undefined,
+      fechaVerificacion: str(p.fecha_verificacion),
+      relevancia: Math.min(5, Math.max(1, Number(p.relevancia) || 3)),
+      distanciaM: usaRuta ? distRuta : haversineM(centroProyecto, coord),
+      tipoDistancia: usaRuta ? 'ruta' : 'lineal',
+      tiempoMin: usaRuta && Number.isFinite(tiempo) && tiempo > 0 ? tiempo : null
+    });
+  });
+  return out;
+}
+
+export interface FiltroAnclas {
+  radioKm: number;
+  categorias: ReadonlySet<CategoriaAncla>;
+}
+
+/** Filtra por radio y categoría; ordena por jerarquía (relevancia desc., luego cercanía). */
+export function filtrarAnclas(anclas: Ancla[], f: FiltroAnclas): Ancla[] {
+  return anclas
+    .filter((a) => a.distanciaM <= f.radioKm * 1000 && f.categorias.has(a.categoria))
+    .sort((a, b) => b.relevancia - a.relevancia || a.distanciaM - b.distanciaM);
+}
+
+export const formatearDistancia = (m: number): string =>
+  m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+
+export const urlAnclas = (slugArchivoPlano: string) => `/anclas/${slugArchivoPlano}.geojson`;
+
+// ══════════════════════════════════════════════════════════════════════
+// features/maps/mapUtils.ts
+// ══════════════════════════════════════════════════════════════════════
+export type BBox = [[number, number], [number, number]];
+
+/** Recorre todas las coordenadas de una geometría GeoJSON y valida que sean WGS84. */
+export function bboxDeColeccion(data: GeoJSON.FeatureCollection): BBox {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  const visit = (c: unknown): void => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === 'number' && typeof c[1] === 'number') {
+      const [lng, lat] = c as [number, number];
+      if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
+        throw new Error('El plano debe usar coordenadas WGS84 en longitud y latitud.');
+      }
+      w = Math.min(w, lng); e = Math.max(e, lng); s = Math.min(s, lat); n = Math.max(n, lat);
+    } else c.forEach(visit);
+  };
+  const geom = (g: GeoJSON.Geometry | null | undefined): void => {
+    if (!g) return;
+    if (g.type === 'GeometryCollection') g.geometries.forEach(geom);
+    else visit((g as { coordinates?: unknown }).coordinates);
+  };
+  data.features.forEach((f) => geom(f.geometry));
+  if (!Number.isFinite(w)) throw new Error('El plano no contiene geometrías visibles.');
+  return [[w, s], [e, n]];
+}
+
+export const centroDeBBox = (b: BBox): Coord => [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2];
+
+export function bboxDeFeature(f: GeoJSON.Feature): BBox | null {
+  try {
+    return bboxDeColeccion({ type: 'FeatureCollection', features: [f] });
+  } catch {
+    return null;
+  }
+}
+
+/** Polígono aproximado (64 lados) de un círculo geodésico de `km` kilómetros. */
+export function circuloGeo(centro: Coord, km: number, pasos = 64): GeoJSON.Feature<GeoJSON.Polygon> {
+  const R = 6371.0088;
+  const lat = (centro[1] * Math.PI) / 180;
+  const lng = (centro[0] * Math.PI) / 180;
+  const d = km / R;
+  const ring: Coord[] = [];
+  for (let i = 0; i <= pasos; i++) {
+    const brg = (2 * Math.PI * i) / pasos;
+    const la = Math.asin(Math.sin(lat) * Math.cos(d) + Math.cos(lat) * Math.sin(d) * Math.cos(brg));
+    const lo = lng + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(lat), Math.cos(d) - Math.sin(lat) * Math.sin(la));
+    ring.push([(lo * 180) / Math.PI, (la * 180) / Math.PI]);
+  }
+  return { type: 'Feature', properties: { km }, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+
+/** Icono de categoría dibujado en canvas (sin depender de sprites ni glifos). */
+export function iconoAncla(cat: CategoriaAncla, estado: EstadoAncla, size = 48): ImageData | null {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const meta = META_CATEGORIA[cat];
+  const r = size / 2 - 5;
+  const cx = size / 2;
+  ctx.beginPath();
+  ctx.arc(cx, cx, r, 0, Math.PI * 2);
+  if (estado === 'anunciado') {
+    ctx.fillStyle = '#0b1b2e';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = meta.color;
+    ctx.setLineDash([5, 4]);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = meta.color;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = estado === 'en_construccion' ? '#fbbf24' : '#ffffff';
+    if (estado === 'en_construccion') ctx.setLineDash([6, 3]);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = estado === 'anunciado' ? meta.color : '#06121f';
+  ctx.font = `800 ${Math.round(size * 0.42)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(meta.sigla, cx, cx + 1);
+  return ctx.getImageData(0, 0, size, size);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/maps/MapView.tsx
+// ══════════════════════════════════════════════════════════════════════
+interface Props_MapView {
+  proyecto: string;
+  lotes: LoteData[];
+  esDisponible: (estado: string) => boolean;
+  loteSeleccionadoId: string | null;
+  onSeleccionarLote: (l: LoteData) => void;
+  onAviso: (msg: string) => void;
+  onCentro: (c: Coord | null) => void;
+  anclas: Ancla[];
+  mostrarAnclas: boolean;
+  onToggleAnclas: () => void;
+  radioKm: number;
+  anclaSeleccionadaId: string | null;
+  anclasConectadas: ReadonlySet<string>;
+  onSeleccionarAncla: (id: string | null) => void;
+  className?: string;
+}
+
+const fuenteSat = FUENTES_SATELITALES[FUENTE_SATELITAL_ACTIVA];
+const IDS_INTERACTIVOS = ['plano-relleno', 'anclas-iconos', 'anclas-clusters'];
+
+const MapView = React.memo(function MapView(p: Props_MapView) {
+  const mapRef = useRef<MapRef>(null);
+  const geoRef = useRef<maplibregl.GeolocateControl>(null);
+  const bboxRef = useRef<BBox | null>(null);
   const [ready, setReady] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [plano, setPlano] = useState<any>(null);
+  const [plano, setPlano] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cargando, setCargando] = useState(true);
   const [errorPlano, setErrorPlano] = useState('');
   const [errorMapa, setErrorMapa] = useState('');
-  const [gps, setGps] = useState('GPS sin activar');
+  const [estiloRespaldo, setEstiloRespaldo] = useState(false);
+  const [capa, setCapa] = useState<'satelite' | 'cartografico'>('satelite');
+  const [verPlano, setVerPlano] = useState(true);
+  const [panelCapas, setPanelCapas] = useState(false);
+  const [gps, setGps] = useState('');
   const [siguiendo, setSiguiendo] = useState(false);
   const [precision, setPrecision] = useState<number | null>(null);
-  const boundsRef = useRef<any>(null);
+  const [busqueda, setBusqueda] = useState('');
+  const [centro, setCentro] = useState<Coord | null>(null);
+  const { onCentro } = p;
 
-  const verProyecto = useCallback(() => {
-    if (boundsRef.current && mapRef.current) {
-      mapRef.current.fitBounds(boundsRef.current, {
-        padding: 45,
-        maxZoom: 17,
-        pitch: 0,
-        duration: 900
-      });
-    }
-  }, []);
-
+  // ───────── carga del plano (cancelable, validada) ─────────
   useEffect(() => {
-    const abort = new AbortController();
+    const ac = new AbortController();
     setCargando(true);
     setPlano(null);
     setErrorPlano('');
-    boundsRef.current = null;
-
+    bboxRef.current = null;
+    setCentro(null);
+    onCentro(null);
     (async () => {
       try {
-        const res = await fetch(archivoPlano(proyectoActivo), { signal: abort.signal });
+        const res = await fetch(archivoPlano(p.proyecto), { signal: ac.signal });
         if (!res.ok) throw new Error('No se encontró el archivo del plano.');
-        const data = await res.json();
-        if (data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+        let data: unknown;
+        try {
+          data = JSON.parse(await res.text());
+        } catch {
+          throw new Error('No se encontró el archivo del plano.');
+        }
+        const fc = data as GeoJSON.FeatureCollection;
+        if (fc?.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
           throw new Error('El archivo no es una colección GeoJSON válida.');
         }
-        let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
-        const visit = (coords: any) => {
-          if (!Array.isArray(coords)) return;
-          if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
-            const [lng, lat] = coords;
-            if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
-              throw new Error('El plano debe usar coordenadas WGS84 en longitud y latitud.');
-            }
-            west = Math.min(west, lng);
-            east = Math.max(east, lng);
-            south = Math.min(south, lat);
-            north = Math.max(north, lat);
-          } else {
-            coords.forEach(visit);
-          }
-        };
-        const geometry = (g: any) => {
-          if (g?.type === 'GeometryCollection') g.geometries.forEach(geometry);
-          else visit(g?.coordinates);
-        };
-        data.features.forEach((f: any) => geometry(f.geometry));
-        if (!Number.isFinite(west)) throw new Error('El plano no contiene geometrías visibles.');
-        if (abort.signal.aborted) return;
-        boundsRef.current = [[west, south], [east, north]];
-        setPlano(data);
-      } catch (err: any) {
-        if (!abort.signal.aborted) setErrorPlano(err.message || 'No se pudo cargar el plano.');
+        const bb = bboxDeColeccion(fc);
+        if (ac.signal.aborted) return;
+        bboxRef.current = bb;
+        const c = centroDeBBox(bb);
+        setCentro(c);
+        onCentro(c);
+        setPlano(fc);
+      } catch (e) {
+        if (!ac.signal.aborted) setErrorPlano((e as Error).message || 'No se pudo cargar el plano.');
       } finally {
-        if (!abort.signal.aborted) setCargando(false);
+        if (!ac.signal.aborted) setCargando(false);
       }
     })();
+    return () => ac.abort();
+  }, [p.proyecto, onCentro]);
 
-    return () => abort.abort();
-  }, [proyectoActivo]);
+  const verProyecto = useCallback(() => {
+    if (bboxRef.current) {
+      mapRef.current?.fitBounds(bboxRef.current, { padding: 45, maxZoom: 17, pitch: 0, duration: 900 });
+    }
+  }, []);
 
   useEffect(() => {
     if (ready && plano) verProyecto();
   }, [ready, plano, verProyecto]);
 
+  // Enlace plano ↔ inventario (solo coincidencias únicas)
+  const enriquecido = useMemo(
+    () => (plano ? enriquecerPlano(plano, p.lotes, p.esDisponible, p.loteSeleccionadoId) : null),
+    [plano, p.lotes, p.esDisponible, p.loteSeleccionadoId]
+  );
+
+  // Al seleccionar un lote desde el formulario, enfocarlo en el plano si hay polígono vinculado
   useEffect(() => {
-    const timer = setTimeout(() => mapRef.current?.resize(), 100);
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreen(false);
-    };
-    window.addEventListener('keydown', escape);
-    const previous = document.body.style.overflow;
+    if (!ready || !enriquecido || !p.loteSeleccionadoId) return;
+    const f = enriquecido.fc.features.find((x) => (x.properties as { _loteId?: string })?._loteId === p.loteSeleccionadoId);
+    const bb = f ? bboxDeFeature(f) : null;
+    if (bb) mapRef.current?.fitBounds(bb, { padding: 80, maxZoom: 19.5, duration: 800 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.loteSeleccionadoId, ready]);
+
+  // Pantalla completa / resize / Escape
+  useEffect(() => {
+    const t = setTimeout(() => mapRef.current?.resize(), 120);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFullscreen(false);
+    window.addEventListener('keydown', esc);
+    const prev = document.body.style.overflow;
     if (fullscreen) document.body.style.overflow = 'hidden';
     return () => {
-      clearTimeout(timer);
-      window.removeEventListener('keydown', escape);
-      document.body.style.overflow = previous;
+      clearTimeout(t);
+      window.removeEventListener('keydown', esc);
+      document.body.style.overflow = prev;
     };
   }, [fullscreen]);
 
+  // ───────── anclas ─────────
+  const anclasFC = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: p.anclas.map((a) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: a.coord },
+        properties: {
+          id: a.id, nombre: a.nombre, categoria: a.categoria, estado: a.estado, relevancia: a.relevancia,
+          orden: 6 - a.relevancia, sel: a.id === p.anclaSeleccionadaId
+        }
+      }))
+    }),
+    [p.anclas, p.anclaSeleccionadaId]
+  );
+  const conexionesFC = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: centro
+        ? p.anclas
+            .filter((a) => p.anclasConectadas.has(a.id) || a.id === p.anclaSeleccionadaId)
+            .map((a) => ({
+              type: 'Feature' as const,
+              properties: { estado: a.estado, categoria: a.categoria },
+              geometry: { type: 'LineString' as const, coordinates: [centro, a.coord] }
+            }))
+        : []
+    }),
+    [p.anclas, p.anclasConectadas, p.anclaSeleccionadaId, centro]
+  );
+  const radiosFC = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: centro ? [1, 3, 5, 10].map((km) => ({ ...circuloGeo(centro, km), properties: { km, activo: km === p.radioKm } })) : []
+    }),
+    [centro, p.radioKm]
+  );
+  const centroFC = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: centro ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: centro } }] : []
+    }),
+    [centro]
+  );
+
+  // Iconos de categoría bajo demanda (robusto ante cambios de estilo)
+  const alFaltarImagen = useCallback((e: { id: string }) => {
+    const m = /^anc-(.+)-(existente|en_construccion|anunciado)$/.exec(e.id);
+    const map = mapRef.current?.getMap();
+    if (!m || !map || map.hasImage(e.id)) return;
+    if (!(CATEGORIAS_ANCLA as readonly string[]).includes(m[1])) return;
+    const img = iconoAncla(m[1] as CategoriaAncla, m[2] as EstadoAncla);
+    if (img) map.addImage(e.id, img, { pixelRatio: 2 });
+  }, []);
+
+  // ───────── interacción ─────────
+  const alHacerClic = useCallback(
+    (e: MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (!f) {
+        p.onSeleccionarAncla(null);
+        return;
+      }
+      const map = mapRef.current?.getMap();
+      if (f.layer.id === 'anclas-clusters' && map) {
+        const src = map.getSource('anclas') as maplibregl.GeoJSONSource;
+        const cid = f.properties?.cluster_id;
+        src.getClusterExpansionZoom(cid).then((zoom) => {
+          map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: zoom + 0.5, duration: 500 });
+        }).catch(() => undefined);
+        return;
+      }
+      if (f.layer.id === 'anclas-iconos') {
+        p.onSeleccionarAncla(String(f.properties?.id));
+        return;
+      }
+      if (f.layer.id === 'plano-relleno') {
+        const lote = emparejarLote(identidadDeFeature(f.properties as Record<string, unknown>), p.lotes);
+        if (lote) p.onSeleccionarLote(lote);
+        else p.onAviso('Este polígono no tiene una identificación de lote que coincida con el inventario.');
+      }
+    },
+    [p]
+  );
+
   const localizar = () => {
-    if (!window.isSecureContext) {
-      setGps('La ubicación requiere HTTPS o localhost.');
-      return;
-    }
-    if (!navigator.geolocation) {
-      setGps('Este dispositivo no permite geolocalización.');
-      return;
-    }
-    if (!ready) {
-      setGps('Espera a que cargue el mapa.');
-      return;
-    }
+    if (!window.isSecureContext) return setGps('La ubicación requiere HTTPS o localhost.');
+    if (!navigator.geolocation) return setGps('Este dispositivo no permite geolocalización.');
+    if (!ready) return setGps('Espera a que cargue el mapa.');
     setGps(siguiendo ? 'GPS pausado' : 'Buscando tu ubicación…');
     geoRef.current?.trigger();
   };
 
-  const textProperty: any = [
-    'coalesce',
-    ['get', 'name'],
-    ['get', 'Name'],
-    ['get', 'Text'],
-    ['get', 'text'],
-    ['get', 'Lote'],
-    ['get', 'lote'],
-    ''
-  ];
+  const sugerencias = useMemo(() => {
+    const q = busqueda.trim().toUpperCase();
+    if (q.length < 1) return [];
+    return p.lotes
+      .filter((l) => `UV ${l.uv} MZN ${l.mzn} LOTE ${l.lote} ${l.uv}-${l.mzn}-${l.lote}`.includes(q))
+      .slice(0, 6);
+  }, [busqueda, p.lotes]);
 
-  const sectionClasses = fullscreen
-    ? 'fixed inset-0 z-[99999] bg-slate-950 flex flex-col h-[100dvh]'
-    : 'relative rounded-3xl overflow-hidden border border-cyan-500/30 bg-slate-950 shadow-2xl flex flex-col h-[500px] sm:h-[580px]';
+  const contenedor = fullscreen
+    ? 'fixed inset-0 z-[90] bg-[#06101c] flex flex-col h-[100dvh]'
+    : `relative bg-[#06101c] flex flex-col ${p.className ?? 'h-full'}`;
+
+  const mapStyle = (estiloRespaldo ? ESTILO_RESPALDO : ESTILO_BASE) as string | object;
 
   return (
-    <section className={sectionClasses} aria-label="Visor del proyecto">
-      <div className="p-4 bg-slate-900/95 border-b border-slate-700 flex flex-wrap justify-between items-center gap-3">
-        <div>
-          <h3 className="text-white font-bold flex items-center gap-2">
-            <MapPin className="w-5 h-5 text-cyan-400" />
-            {proyectoActivo}
-          </h3>
-          <p className="text-slate-400 text-xs mt-1">Plano de referencia geoespacial · Vista satelital</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={localizar}
-            className="px-3 py-2.5 rounded-xl bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-2 hover:bg-cyan-300 transition-colors"
-          >
-            <Crosshair className="w-4 h-4" />
-            {siguiendo ? 'Pausar GPS' : 'Mi ubicación'}
-          </button>
-          <button
-            type="button"
-            disabled={!plano}
-            onClick={verProyecto}
-            className="px-3 py-2.5 rounded-xl border border-slate-600 text-white text-xs disabled:opacity-40 hover:bg-slate-800 transition-colors"
-          >
-            Centrar plano
-          </button>
-          <button
-            type="button"
-            onClick={() => setFullscreen(!fullscreen)}
-            aria-label={fullscreen ? 'Cerrar pantalla completa' : 'Pantalla completa'}
-            className="p-2.5 rounded-xl border border-slate-600 text-white hover:bg-slate-800 transition-colors"
-          >
-            {fullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 relative min-h-0">
+    <section className={contenedor} aria-label="Mapa del proyecto">
+      <div className="relative flex-1 min-h-0">
         <MapGL
           ref={mapRef}
           mapLib={maplibregl}
-          initialViewState={{ longitude: -63.2435, latitude: -17.3635, zoom: 12, pitch: 0 }}
-          mapStyle="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+          initialViewState={{ ...CENTRO_INICIAL, pitch: 0 }}
+          mapStyle={mapStyle as never}
           maxZoom={21}
-          onLoad={() => {
+          interactiveLayerIds={ready ? IDS_INTERACTIVOS.filter((id) => (id === 'plano-relleno' ? !!plano : p.mostrarAnclas)) : []}
+          onLoad={(e) => {
+            e.target.on('styleimagemissing', alFaltarImagen as never);
             setReady(true);
             setErrorMapa('');
           }}
-          onError={() => {
-            setErrorMapa('No se pudo cargar parte del mapa. Revisa tu conexión.');
+          onClick={alHacerClic}
+          onError={(e) => {
+            const msg = String((e as { error?: Error }).error?.message || '');
+            if (!ready && /style|Failed to fetch|NetworkError/i.test(msg)) setEstiloRespaldo(true);
+            setErrorMapa('Parte del mapa no está disponible. Se muestra lo que sí cargó.');
           }}
           style={{ width: '100%', height: '100%' }}
+          attributionControl
         >
           <GeolocateControl
             ref={geoRef}
@@ -406,7 +865,7 @@ const MapaEspacial = React.memo(({ proyectoActivo }: { proyectoActivo: string })
             showAccuracyCircle
             positionOptions={{ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }}
             fitBoundsOptions={{ maxZoom: 19 }}
-            onGeolocate={(e: any) => {
+            onGeolocate={(e) => {
               setPrecision(e.coords.accuracy);
               setGps('Ubicación recibida');
             }}
@@ -416,1674 +875,3576 @@ const MapaEspacial = React.memo(({ proyectoActivo }: { proyectoActivo: string })
             }}
             onTrackUserLocationEnd={() => {
               setSiguiendo(false);
-              setGps('Seguimiento pausado · pulsa Mi ubicación para volver');
+              setGps('Seguimiento pausado');
             }}
-            onError={(e: any) => {
+            onError={(e) => {
               setSiguiendo(false);
               setPrecision(null);
-              if (e.code === 1) {
-                setGps('Permite el acceso a tu ubicación en el navegador.');
-              } else if (e.code === 3) {
-                setGps('Se agotó la espera del GPS. Intenta de nuevo al aire libre.');
-              } else {
-                setGps('No se pudo obtener tu ubicación. Activa el GPS e intenta nuevamente.');
-              }
+              setGps(
+                e.code === 1
+                  ? 'Permite el acceso a tu ubicación en el navegador.'
+                  : e.code === 3
+                  ? 'Se agotó la espera del GPS. Intenta al aire libre.'
+                  : 'No se pudo obtener tu ubicación. Activa el GPS.'
+              );
             }}
           />
           <NavigationControl position="bottom-right" visualizePitch />
-          <Source
-            id="satellite-source"
-            type="raster"
-            tiles={['https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}']}
-            tileSize={256}
-            maxzoom={20}
-            attribution="Imágenes © Google"
-          >
-            <Layer id="satellite-layer" type="raster" paint={{ 'raster-opacity': 1 }} />
+
+          <Source id="satelite" type="raster" tiles={fuenteSat.tiles} tileSize={256} maxzoom={fuenteSat.maxzoom} attribution={fuenteSat.attribution}>
+            <Layer id="satelite-capa" type="raster" layout={{ visibility: capa === 'satelite' ? 'visible' : 'none' }} paint={{ 'raster-opacity': 1 }} />
           </Source>
-          {plano && (
-            <Source id="plano-referencia" type="geojson" data={plano}>
+
+          {enriquecido && verPlano && (
+            <Source id="plano-referencia" type="geojson" data={enriquecido.fc}>
+              <Layer {...(CAPA_RELLENO as LayerProps)} />
+              <Layer {...(CAPA_SOMBRA as LayerProps)} />
+              <Layer {...(CAPA_LINEAS as LayerProps)} />
+              <Layer {...(CAPA_SELECCION as LayerProps)} />
               <Layer
-                id="plano-sombra"
-                type="line"
-                paint={{ 'line-color': '#082f49', 'line-width': 4, 'line-opacity': 0.7 }}
-              />
-              <Layer
-                id="plano-lineas"
-                type="line"
-                paint={{
-                  'line-color': '#67e8f9',
-                  'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 18, 1.8],
-                  'line-opacity': 0.95
-                }}
-              />
-              <Layer
-                id="plano-textos"
-                type="symbol"
-                minzoom={17}
-                filter={['==', ['geometry-type'], 'Point']}
-                layout={{
-                  'text-field': textProperty,
-                  'text-size': 11,
-                  'text-font': ['Open Sans Regular'],
-                  'text-allow-overlap': false
-                }}
-                paint={{
-                  'text-color': '#ffffff',
-                  'text-halo-color': '#0f172a',
-                  'text-halo-width': 1.5
-                }}
+                {...(CAPA_TEXTOS as unknown as LayerProps)}
+                layout={{ ...(CAPA_TEXTOS.layout as Record<string, unknown>), 'text-font': FUENTE_TEXTO } as never}
               />
             </Source>
           )}
+
+          {ready && centro && p.mostrarAnclas && (
+            <>
+              <Source id="radios" type="geojson" data={radiosFC}>
+                <Layer id="radios-relleno" type="fill" filter={['==', ['get', 'activo'], true]} paint={{ 'fill-color': '#22d3ee', 'fill-opacity': 0.05 }} />
+                <Layer id="radios-linea" type="line" paint={{
+                  'line-color': '#22d3ee',
+                  'line-width': ['case', ['get', 'activo'], 1.8, 0.8],
+                  'line-opacity': ['case', ['get', 'activo'], 0.9, 0.3],
+                  'line-dasharray': [3, 3]
+                }} />
+              </Source>
+              <Source id="conexiones" type="geojson" data={conexionesFC}>
+                <Layer id="conexiones-linea" type="line" paint={{
+                  'line-color': '#7dd3fc', 'line-width': 1.6, 'line-opacity': 0.85, 'line-dasharray': [2, 2]
+                }} />
+              </Source>
+              <Source id="anclas" type="geojson" data={anclasFC} cluster clusterMaxZoom={15} clusterRadius={46}>
+                <Layer id="anclas-clusters" type="circle" filter={['has', 'point_count']} paint={{
+                  'circle-color': '#1d4ed8', 'circle-stroke-color': '#bfdbfe', 'circle-stroke-width': 2,
+                  'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 30, 24]
+                }} />
+                <Layer id="anclas-cluster-num" type="symbol" filter={['has', 'point_count']}
+                  layout={{ 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12, 'text-font': FUENTE_TEXTO, 'text-allow-overlap': true }}
+                  paint={{ 'text-color': '#ffffff' }} />
+                <Layer id="anclas-iconos" type="symbol" filter={['!', ['has', 'point_count']]}
+                  layout={{
+                    'icon-image': ['concat', 'anc-', ['get', 'categoria'], '-', ['get', 'estado']],
+                    'icon-size': ['interpolate', ['linear'], ['get', 'relevancia'], 1, 0.7, 5, 1.05],
+                    'icon-allow-overlap': true,
+                    'symbol-sort-key': ['get', 'orden'],
+                    'text-field': ['get', 'nombre'],
+                    'text-font': FUENTE_TEXTO,
+                    'text-size': 11,
+                    'text-offset': [0, 1.3],
+                    'text-anchor': 'top',
+                    'text-optional': true,
+                    'text-allow-overlap': false
+                  }}
+                  paint={{ 'text-color': '#e2f2ff', 'text-halo-color': '#06101c', 'text-halo-width': 1.6 }} />
+              </Source>
+            </>
+          )}
+
+          {ready && centro && (
+            <Source id="proyecto-centro" type="geojson" data={centroFC}>
+              <Layer id="proyecto-halo" type="circle" paint={{ 'circle-radius': 16, 'circle-color': '#22d3ee', 'circle-opacity': 0.18 }} />
+              <Layer id="proyecto-punto" type="circle" paint={{ 'circle-radius': 6, 'circle-color': '#22d3ee', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 }} />
+            </Source>
+          )}
         </MapGL>
+
+        {/* ── Buscador geoespacial ── */}
+        <div className="absolute top-3 left-3 right-16 sm:right-auto sm:w-72 z-10">
+          <div className="flex items-center gap-2 rounded-xl bg-[#07162a]/95 border border-sky-900/70 px-3 h-11">
+            <Search className="w-4 h-4 text-sky-300 shrink-0" aria-hidden />
+            <input
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar lote: UV, manzano o lote"
+              aria-label="Buscar lote en el mapa"
+              className="bg-transparent outline-none text-sm text-white placeholder-slate-500 w-full"
+            />
+            {busqueda && (
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setBusqueda('')} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          {sugerencias.length > 0 && (
+            <ul className="mt-1 rounded-xl bg-[#07162a] border border-sky-900/70 overflow-hidden shadow-xl">
+              {sugerencias.map((l) => (
+                <li key={l.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      p.onSeleccionarLote(l);
+                      setBusqueda('');
+                    }}
+                    className="w-full text-left px-3 py-3 text-sm text-slate-200 flex justify-between gap-2 active:bg-sky-900/40"
+                  >
+                    <span>UV {l.uv} · MZN {l.mzn} · Lote {l.lote}</span>
+                    <span className={p.esDisponible(l.estado) ? 'text-emerald-400' : 'text-slate-500'}>{l.estado || 'SIN ESTADO'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* ── Controles ── */}
+        <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
+          <Boton etiqueta="Capas del mapa" activo={panelCapas} onClick={() => setPanelCapas((v) => !v)}><Layers className="w-5 h-5" /></Boton>
+          <Boton etiqueta={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => setFullscreen((v) => !v)}>
+            {fullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
+          </Boton>
+          <Boton etiqueta="Centrar en el proyecto" onClick={verProyecto} disabled={!plano}><Compass className="w-5 h-5" /></Boton>
+          <Boton etiqueta={siguiendo ? 'Pausar GPS' : 'Mi ubicación'} activo={siguiendo} onClick={localizar}><Crosshair className="w-5 h-5" /></Boton>
+          <Boton etiqueta={p.mostrarAnclas ? 'Ocultar anclas urbanas' : 'Mostrar anclas urbanas'} activo={p.mostrarAnclas} onClick={p.onToggleAnclas}><Landmark className="w-5 h-5" /></Boton>
+        </div>
+
+        {panelCapas && (
+          <div className="absolute top-3 right-16 z-20 w-56 rounded-xl bg-[#07162a] border border-sky-900/70 p-3 shadow-2xl text-sm">
+            <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-2">Vista base</div>
+            <div className="grid grid-cols-2 gap-1.5 mb-3">
+              {(['satelite', 'cartografico'] as const).map((c) => (
+                <button key={c} type="button" onClick={() => setCapa(c)}
+                  className={`h-10 rounded-lg text-xs font-semibold ${capa === c ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>
+                  {c === 'satelite' ? 'Satélite' : 'Cartográfico'}
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 h-9 text-slate-200">
+              <input type="checkbox" checked={verPlano} onChange={(e) => setVerPlano(e.target.checked)} className="w-4 h-4 accent-sky-500" />
+              Plano del proyecto
+            </label>
+            <label className="flex items-center gap-2 h-9 text-slate-200">
+              <input type="checkbox" checked={p.mostrarAnclas} onChange={p.onToggleAnclas} className="w-4 h-4 accent-sky-500" />
+              Anclas urbanas
+            </label>
+          </div>
+        )}
+
+        {/* ── Leyenda dinámica ── */}
+        {enriquecido && verPlano && (
+          <div className="absolute left-3 bottom-8 z-10 rounded-xl bg-[#07162a]/95 border border-sky-900/70 px-3 py-2 text-[11px] text-slate-300 space-y-1 max-w-[190px]">
+            <div className="font-bold tracking-wider text-slate-400 uppercase text-[10px]">Plano</div>
+            {enriquecido.disponibles > 0 && <Leyenda color="#22c55e" texto={`Disponible (${enriquecido.disponibles})`} />}
+            {enriquecido.noDisponibles > 0 && <Leyenda color="#f43f5e" texto={`No disponible (${enriquecido.noDisponibles})`} />}
+            <Leyenda color="#67e8f9" texto="Línea del plano" linea />
+            {enriquecido.disponibles + enriquecido.noDisponibles === 0 && (
+              <div className="text-slate-500 leading-snug">Sin vínculo polígono↔inventario: el plano se muestra como referencia.</div>
+            )}
+          </div>
+        )}
+
         {(cargando || errorPlano || errorMapa) && (
-          <div
-            role="status"
-            className="absolute top-3 left-3 right-14 bg-slate-950/90 border border-slate-600 rounded-xl p-3 text-xs text-slate-100 pointer-events-none"
-          >
+          <div role="status" className="absolute bottom-24 left-1/2 -translate-x-1/2 z-10 max-w-[88%] rounded-xl bg-[#07162a]/95 border border-slate-600 px-3 py-2 text-xs text-slate-100 pointer-events-none text-center">
             {errorPlano || errorMapa || 'Cargando plano…'}
           </div>
         )}
-      </div>
-
-      <div
-        role="status"
-        aria-live="polite"
-        className="px-4 py-3 text-xs text-slate-300 bg-slate-900 flex flex-wrap justify-between gap-2"
-      >
-        <span>
-          {siguiendo ? '● ' : ''}
-          {gps}
-          {precision !== null ? ` · Precisión aproximada ±${Math.ceil(precision)} m` : ''}
-        </span>
-        <span className="text-slate-500">Ubicación orientativa · Consulta el lote en el formulario</span>
+        {gps && (
+          <div role="status" aria-live="polite" className="absolute left-3 top-16 z-10 rounded-lg bg-[#07162a]/95 border border-sky-900/70 px-2.5 py-1.5 text-[11px] text-slate-200 flex items-center gap-1.5">
+            <Sparkles className="w-3 h-3 text-sky-300" />
+            {siguiendo ? '● ' : ''}{gps}{precision !== null ? ` · ±${Math.ceil(precision)} m` : ''}
+          </div>
+        )}
       </div>
     </section>
   );
 });
 
+
+// ───────── piezas auxiliares ─────────
+function Boton(props: { etiqueta: string; onClick: () => void; children: React.ReactNode; activo?: boolean; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={props.etiqueta}
+      title={props.etiqueta}
+      aria-pressed={props.activo}
+      disabled={props.disabled}
+      onClick={props.onClick}
+      className={`tappable w-11 h-11 rounded-xl border flex items-center justify-center transition-colors disabled:opacity-40 ${
+        props.activo ? 'bg-sky-500 border-sky-300 text-slate-950' : 'bg-[#07162a]/95 border-sky-900/70 text-sky-100'
+      }`}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+function Leyenda({ color, texto, linea }: { color: string; texto: string; linea?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={linea ? 'w-4 h-0.5' : 'w-3 h-3 rounded-sm opacity-80'} style={{ background: color }} />
+      {texto}
+    </div>
+  );
+}
+
+// ───────── capas del plano ─────────
+const CAPA_RELLENO = {
+  id: 'plano-relleno', type: 'fill',
+  paint: {
+    'fill-color': ['match', ['get', '_estado'], 'disponible', '#22c55e', 'no_disponible', '#f43f5e', '#67e8f9'],
+    'fill-opacity': ['match', ['get', '_estado'], 'disponible', 0.34, 'no_disponible', 0.3, 0.04]
+  }
+};
+const CAPA_SOMBRA = { id: 'plano-sombra', type: 'line', paint: { 'line-color': '#082f49', 'line-width': 4, 'line-opacity': 0.7 } };
+const CAPA_LINEAS = {
+  id: 'plano-lineas', type: 'line',
+  paint: {
+    'line-color': '#67e8f9',
+    'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 18, 1.8],
+    'line-opacity': 0.95
+  }
+};
+const CAPA_SELECCION = {
+  id: 'plano-seleccion', type: 'line', filter: ['==', ['get', '_sel'], true],
+  paint: { 'line-color': '#ffffff', 'line-width': 3.2, 'line-opacity': 1 }
+};
+const CAPA_TEXTOS = {
+  id: 'plano-textos', type: 'symbol', minzoom: 17,
+  filter: ['==', ['geometry-type'], 'Point'],
+  layout: {
+    'text-field': ['coalesce', ['get', 'name'], ['get', 'Name'], ['get', 'Text'], ['get', 'text'], ['get', 'Lote'], ['get', 'lote'], ''],
+    'text-size': 11,
+    'text-allow-overlap': false
+  },
+  paint: { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 1.5 }
+};
+
+// ══════════════════════════════════════════════════════════════════════
+// components/ui.tsx
+// ══════════════════════════════════════════════════════════════════════
+export const inputCls =
+  'w-full h-12 rounded-xl border border-slate-300 bg-white px-3 text-slate-900 placeholder-slate-400 outline-none transition-colors focus:border-[#2f6bff] focus:ring-2 focus:ring-[#2f6bff]/20 disabled:bg-slate-100 disabled:text-slate-500 read-only:bg-slate-100 read-only:text-slate-600';
+
+export const selectCls = inputCls + ' appearance-none pr-9 cursor-pointer';
+
+export function Label({ children, hint, htmlFor }: { children: React.ReactNode; hint?: string; htmlFor?: string }) {
+  return (
+    <label htmlFor={htmlFor} className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+      {children}
+      {hint && <span className="ml-1 normal-case font-medium tracking-normal text-slate-400">{hint}</span>}
+    </label>
+  );
+}
+
+export function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <div className={`rounded-2xl bg-white border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>{children}</div>;
+}
+
+type Tono = 'ok' | 'warn' | 'err' | 'info' | 'neutral';
+const TONOS: Record<Tono, string> = {
+  ok: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  warn: 'bg-amber-50 text-amber-900 border-amber-200',
+  err: 'bg-rose-50 text-rose-800 border-rose-200',
+  info: 'bg-sky-50 text-sky-900 border-sky-200',
+  neutral: 'bg-slate-100 text-slate-700 border-slate-200'
+};
+
+export function Badge({ tono = 'neutral', children, className = '' }: { tono?: Tono; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold ${TONOS[tono]} ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+export function Aviso({ tono = 'info', children, icono }: { tono?: Tono; children: React.ReactNode; icono?: React.ReactNode }) {
+  return (
+    <div role={tono === 'err' ? 'alert' : 'status'} className={`flex gap-2 rounded-xl border px-3 py-2.5 text-[13px] leading-snug ${TONOS[tono]}`}>
+      {icono && <span className="shrink-0 mt-0.5">{icono}</span>}
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+export function Fila({ k, v, fuerte, tono }: { k: string; v: React.ReactNode; fuerte?: boolean; tono?: 'ok' | 'neg' }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5">
+      <span className="text-sm text-slate-500">{k}</span>
+      <span className={`num text-right ${fuerte ? 'text-base font-extrabold text-[#07162a]' : 'text-sm font-semibold text-slate-800'} ${tono === 'ok' ? '!text-emerald-700' : ''} ${tono === 'neg' ? '!text-rose-700' : ''}`}>
+        {v}
+      </span>
+    </div>
+  );
+}
+
+export const BotonPrimario = ({ className = '', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  <button
+    {...p}
+    className={`h-12 rounded-xl bg-[#2f6bff] text-white font-bold px-4 flex items-center justify-center gap-2 hover:bg-[#2557d6] disabled:opacity-50 ${className}`}
+  />
+);
+
+export const BotonSecundario = ({ className = '', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  <button
+    {...p}
+    className={`h-12 rounded-xl border border-slate-300 bg-white text-[#07162a] font-bold px-4 flex items-center justify-center gap-2 hover:bg-slate-50 disabled:opacity-50 ${className}`}
+  />
+);
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/commercial/projects.ts
+// ══════════════════════════════════════════════════════════════════════
+/** Mayúsculas, sin acentos, sin puntuación, espacios colapsados. */
+export function normalizeProjectName(name: unknown): string {
+  return String(name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+const catalogo = Object.values(PROYECTOS_POR_REGIONAL).flat();
+
+/** Índice nombre-normalizado → nombre canónico del catálogo. Coincidencia EXACTA, nunca parcial. */
+const indice: Map<string, string> = (() => {
+  const m = new Map<string, string>();
+  const add = (alias: string, canonico: string) => {
+    const k = normalizeProjectName(alias);
+    if (!k) return;
+    const previo = m.get(k);
+    if (previo && previo !== canonico) {
+      throw new Error(`Alias ambiguo "${alias}" apunta a "${previo}" y "${canonico}"`);
+    }
+    m.set(k, canonico);
+  };
+  for (const canonico of catalogo) {
+    add(canonico, canonico);
+    add(`CELINA ${canonico}`, canonico); // convención usada por la API en v3.0
+    for (const a of ALIAS_PROYECTOS[canonico] ?? []) add(a, canonico);
+  }
+  return m;
+})();
+
+/**
+ * Devuelve el nombre canónico del proyecto (p. ej. "URUBÓ NORTE") o null si no es reconocido.
+ * No usa coincidencias parciales: "EL ENCANTO FASE 2" ≠ "EL ENCANTO".
+ */
+export function resolveProjectId(name: unknown): string | null {
+  return indice.get(normalizeProjectName(name)) ?? null;
+}
+
+/** ¿El nombre que reporta la API/JSON pertenece al proyecto canónico indicado? */
+export function perteneceAProyecto(nombreEnInventario: unknown, canonico: string): boolean {
+  return resolveProjectId(nombreEnInventario) === canonico;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// config/commercial.ts
+// ══════════════════════════════════════════════════════════════════════
 // ============================================================================
-// APLICACIÓN PRINCIPAL CELINA QUANTUM
+// CONFIGURACIÓN COMERCIAL CENTRALIZADA — única fuente de verdad.
+// Cualquier cambio de TC o campaña se hace SOLO en este archivo.
 // ============================================================================
-export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false); 
-  const [passwordInput, setPasswordInput] = useState("");
-  const [loginError, setLoginError] = useState(false);
-  const [expandedPlan, setExpandedPlan] = useState(false); 
-  
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (passwordInput === "SALMO23") {
-      setIsAuthenticated(true);
-      setIsAdmin(false);
-      setLoginError(false);
-    } else if (passwordInput === "OHSARAVIA") {
-      setIsAuthenticated(true);
-      setIsAdmin(true);
-      setLoginError(false);
-    } else {
-      setLoginError(true);
-      setTimeout(() => setLoginError(false), 2000);
-    }
-  };
 
-  const [nombreCliente, setNombreCliente] = useState("");
-  const [regional, setRegional] = useState("MONTERO");
-  const [proyecto, setProyecto] = useState("MUYURINA");
-  const [proyectoPersonalizado, setProyectoPersonalizado] = useState("");
-  const [usarAPI, setUsarAPI] = useState(true); 
-  const [baseDeDatosLotes, setBaseDeDatosLotes] = useState<LoteData[]>([]);
-  const [cargandoBD, setCargandoBD] = useState(true);
-  const [usarBD, setUsarBD] = useState(true);
-  const [tipoCotizacion, setTipoCotizacion] = useState<"credito" | "contado">("credito"); 
-  const [tcFlexible, setTcFlexible] = useState(11.83);
-  const [fechaTC, setFechaTC] = useState(fechaBolivia());
-  const [primerMesPago, setPrimerMesPago] = useState(siguienteMes()); 
-  
-  const [uv, setUv] = useState("");
-  const [mzn, setMzn] = useState("");
-  const [lote, setLote] = useState("");
-  const [superficie, setSuperficie] = useState("");
-  const [precio, setPrecio] = useState(""); 
-  const [categoria, setCategoria] = useState("");
-  const [pctInicialParametrizado, setPctInicialParametrizado] = useState<number>(7);
-  
-  const [aplicarDescuentoCredito, setAplicarDescuentoCredito] = useState(true); 
-  const [modoAnexoIII, setModoAnexoIII] = useState<'auto' | EscalaIncremento>('auto');
-  const [plazoLiquidacion, setPlazoLiquidacion] = useState("1");
+/** Tipo de cambio comercial autorizado. */
+export const TIPO_DE_CAMBIO = {
+  /** Bolivianos por 1 USD. */
+  valor: 11.75,
+  /** Fecha REAL de autorización (no se presenta como "hoy"). */
+  fechaAutorizacion: '2026-12-18',
+  /** Días tras la autorización a partir de los cuales se advierte actualizar. */
+  diasAntesDeAdvertir: 2
+} as const;
 
-  const [modoInicial, setModoInicial] = useState<"porcentaje" | "monto">("porcentaje"); 
-  const [inicialPorcentaje, setInicialPorcentaje] = useState(""); 
-  const [inicialMonto, setInicialMonto] = useState(""); 
-  const [años, setAños] = useState("");
-  
-  const [resultado, setResultado] = useState<ResultadoData | null>(null);
-  const [isCalculating, setIsCalculating] = useState(false);
-  const [copiado, setCopiado] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const formRef = useRef<HTMLDivElement | null>(null);
-  const resultadosRef = useRef<HTMLDivElement | null>(null);
+export const AVISO_BS =
+  'Los valores expresados en bolivianos son referenciales y están sujetos al tipo de cambio vigente al momento de realizar el pago.';
 
-  const formatMoney = useCallback((amount: number) => {
-    if (isNaN(amount) || amount === undefined || amount === null) return "0.00";
-    return new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(amount);
-  }, []);
+export interface CreditTier {
+  /** Cuota inicial mínima (%) para entrar al tramo, inclusive. */
+  minPct: number;
+  discountPct: number;
+}
 
-  const showNotification = useCallback((message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(null), 4000);
-  }, []);
+export interface CampaignRule {
+  kind: Exclude<ProjectKind, 'desconocido'>;
+  label: string;
+  creditTiers: CreditTier[];
+  /** Descuento máximo al contado o liquidación hasta `cashMaxDays` días. */
+  cashDiscountPct: number;
+  cashMaxDays: number;
+}
 
-  const valorLoteActual = (Number(superficie) || 0) * (Number(precio) || 0);
-  const descuentoBaseCreditoActual = aplicarDescuentoCredito
-    ? descuentoCreditoPorValor(valorLoteActual)
-    : 0;
+export interface CampaignStatus {
+  id: string;
+  nombre: string;
+  activa: boolean;
+  /** Fecha desde la que rige (inclusive). */
+  vigenteDesde: string;
+  /** Fecha de finalización opcional. NO se inventa: null = sin fecha definida. */
+  vigenteHasta: string | null;
+  /** Registro de la última actualización de reglas. */
+  actualizadoEl: string;
+  actualizadoPor: string;
+}
 
-  const pctInicialEfectivoPreview = useMemo(() => {
-    if (valorLoteActual <= 0) return 0;
-    const basePreliminar = Math.max(valorLoteActual - descuentoBaseCreditoActual, 1);
-    if (modoInicial === 'porcentaje') return Number(inicialPorcentaje) || 0;
-    const monto = Number(inicialMonto) || 0;
-    return (monto / basePreliminar) * 100;
-  }, [valorLoteActual, descuentoBaseCreditoActual, modoInicial, inicialPorcentaje, inicialMonto]);
+export const CAMPAIGN_STATUS: CampaignStatus = {
+  id: 'campana-2026-12-18',
+  nombre: 'Campaña Descuentos Celina · desde 18/12/2026',
+  activa: true,
+  vigenteDesde: '2026-12-18',
+  vigenteHasta: null,
+  actualizadoEl: '2026-12-18',
+  actualizadoPor: 'Reglas oficiales entregadas por el propietario del proyecto'
+};
 
-  const puntosIncrementoPreview = Math.max(0, pctInicialEfectivoPreview - pctInicialParametrizado);
-  const escalaAnexoIIIActiva: EscalaIncremento = modoAnexoIII === 'auto'
-    ? clasificarIncrementoPuntos(puntosIncrementoPreview)
-    : modoAnexoIII;
+/** Cuota inicial mínima general de la campaña. */
+export const INICIAL_MINIMA_PCT = 2;
 
-  const descuentoAnexoIIIActual = aplicarDescuentoCredito
-    ? descuentoPorIncrementoInicial(valorLoteActual, escalaAnexoIIIActiva)
-    : 0;
+export const CAMPAIGN_RULES: Record<Exclude<ProjectKind, 'desconocido'>, CampaignRule> = {
+  general: {
+    kind: 'general',
+    label: 'Campaña A · Proyectos generales',
+    creditTiers: [
+      { minPct: 2, discountPct: 10 },
+      { minPct: 15, discountPct: 15 },
+      { minPct: 30, discountPct: 20 },
+      { minPct: 50, discountPct: 25 }
+    ],
+    cashDiscountPct: 30,
+    cashMaxDays: 30
+  },
+  muyurina: {
+    kind: 'muyurina',
+    label: 'Campaña B · Muyurina',
+    creditTiers: [
+      { minPct: 2, discountPct: 5 },
+      { minPct: 15, discountPct: 10 },
+      { minPct: 30, discountPct: 15 }
+    ],
+    cashDiscountPct: 20,
+    cashMaxDays: 30
+  },
+  jardines: {
+    kind: 'jardines',
+    label: 'Campaña C · Jardines del Bosque',
+    creditTiers: [{ minPct: 2, discountPct: 18 }],
+    cashDiscountPct: 20,
+    cashMaxDays: 30
+  },
+  excluido: {
+    kind: 'excluido',
+    label: 'Campaña D · Proyecto excluido (sin descuentos)',
+    creditTiers: [],
+    cashDiscountPct: 0,
+    cashMaxDays: 30
+  }
+};
 
-  const descuentoCreditoTotalActual = descuentoBaseCreditoActual + descuentoAnexoIIIActual;
-  const descuentoM2InformativoActual = (Number(superficie) || 0) > 0
-    ? descuentoCreditoTotalActual / Number(superficie)
-    : 0;
+/** Proyectos canónicos (nombre del catálogo) con reglas propias o excluidos. */
+export const PROYECTOS_EXCLUIDOS = ['URUBÓ NORTE', 'VILLA BELLA VIVIENDAS', 'PRADERAS DEL NORTE'] as const;
+export const PROYECTO_MUYURINA = 'MUYURINA';
+export const PROYECTO_JARDINES = 'JARDINES DEL BOSQUE';
 
-  useEffect(() => {
-    setResultado(null);
-    setCopiado(false);
-  }, [
-    tcFlexible, fechaTC, primerMesPago, uv, mzn, lote, superficie, precio, categoria,
-    años, modoInicial, inicialMonto, inicialPorcentaje, aplicarDescuentoCredito,
-    modoAnexoIII, plazoLiquidacion, proyectoPersonalizado, nombreCliente
-  ]);
+/** Proyectos cuya identidad respecto de la lista oficial aún no está confirmada. */
+export const PROYECTOS_IDENTIDAD_PENDIENTE: Record<string, string> = {
+  'PRADERAS DEL NORTE':
+    'Se trata provisionalmente como "Las Praderas" (excluido) hasta confirmar que son el mismo proyecto.'
+};
 
-  // ============================================================================
-  // CARGADOR UNIFICADO CON CACHÉ EN MEMORIA
-  // ============================================================================
-  useEffect(() => {
-    if (!isAuthenticated || !proyecto) return;
-    let isMounted = true;
+/**
+ * ¿El porcentaje de inicial parametrizado en el lote (API) es un mínimo obligatorio?
+ * No está confirmado → false. Si el propietario lo confirma, cambiar a true.
+ */
+export const INICIAL_DEL_LOTE_ES_MINIMO_OBLIGATORIO = false;
 
-    const getSafeVal = (obj: Record<string, any>, propName: string) => {
-      const key = Object.keys(obj).find(k => k.trim().toLowerCase().includes(propName.toLowerCase()));
-      return key ? obj[key] : undefined;
-    };
+/** Estados de inventario que permiten cotizar a un asesor. */
+export const ESTADOS_COTIZABLES = ['LIBRE', 'DISPONIBLE'] as const;
 
-    const extractNumber = (val: unknown) => {
-      if (val === undefined || val === null || val === '') return 0;
-      if (typeof val === 'number') return val;
-      let s = String(val).trim();
-      if (s.includes('.') && s.includes(',')) {
-        if (s.indexOf('.') < s.indexOf(',')) s = s.replace(/\./g, '').replace(',', '.');
-        else s = s.replace(/,/g, '');
-      } else if (s.includes(',')) s = s.replace(',', '.');
-      s = s.replace(/[^0-9.-]/g, '');
-      const n = Number(s);
-      return isNaN(n) ? 0 : n;
-    };
+/** Vigencia de caché de inventario y umbral de "desactualizado". */
+export const INVENTARIO_TTL_MS = 10 * 60 * 1000;
+export const INVENTARIO_STALE_MS = 30 * 60 * 1000;
 
-    const cargarDatos = async () => {
-      setCargandoBD(true);
+export const PLAZO_MIN_ANIOS = 1;
+export const PLAZO_MAX_ANIOS = 14;
 
-      if (usarAPI) {
-        if (cacheLotesAPI[proyecto]) {
-          if (isMounted) {
-            setBaseDeDatosLotes(cacheLotesAPI[proyecto]);
-            setCargandoBD(false);
-          }
-          return;
-        }
+// ══════════════════════════════════════════════════════════════════════
+// utils/parse.ts
+// ══════════════════════════════════════════════════════════════════════
+/** Número tolerante a formatos regionales ("1.234,56", "1,234.56", "12,5"). */
+export function extractNumber(val: unknown): number {
+  if (val === undefined || val === null || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  let s = String(val).trim();
+  if (s.includes('.') && s.includes(',')) {
+    if (s.indexOf('.') < s.indexOf(',')) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+  } else if (s.includes(',')) s = s.replace(',', '.');
+  s = s.replace(/[^0-9.-]/g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
 
-        try {
-          const resProj = await fetch('https://simulador.data-gc.net/api/proyectos');
-          if (!resProj.ok) throw new Error("API Falló");
-          const dataProj = await resProj.json();
-          const local = proyecto.trim().toUpperCase();
-          const projAPI = dataProj.proyectos.find((p: { proyecto: string }) => {
-            const apiName = String(p.proyecto).trim().toUpperCase();
-            if (ALIAS_PROYECTOS[local]?.includes(apiName)) return true;
-            return apiName === local || apiName === `CELINA ${local}`;
-          });
-          
-          if (projAPI && projAPI.project_id) {
-            const urlLotes = `https://simulador.data-gc.net/api/lotes?project_id=${projAPI.project_id}`;
-            const resLotes = await fetch(urlLotes);
-            if (!resLotes.ok) throw new Error("API Lotes Falló");
-            const dataLotes = await resLotes.json();
-            if (dataLotes.lotes) {
-              const apiMapped: LoteData[] = dataLotes.lotes.map((loteFresco: Record<string, any>) => {
-                const keyPrecio = Object.keys(loteFresco).find(
-                  k => k.toLowerCase().includes('prec') || k.toLowerCase().includes('pric')
-                );
-                const rawPrecio = keyPrecio ? loteFresco[keyPrecio] : 0;
-                return {
-                  proyecto: proyecto, 
-                  uv: loteFresco.uv ? String(loteFresco.uv).trim().toUpperCase() : "SN",
-                  mzn: loteFresco.manzano ? String(loteFresco.manzano).trim().toUpperCase() : "SN",
-                  lote: String(loteFresco.lote).trim().toUpperCase(),
-                  superficie: extractNumber(loteFresco.mt2 || loteFresco.superficie),
-                  precio: extractNumber(rawPrecio),
-                  estado: String(loteFresco.estado || "LIBRE").toUpperCase(),
-                  categoria: loteFresco.categoria ? String(loteFresco.categoria).toUpperCase() : "ESTÁNDAR",
-                  vendedor: "API VIVA",
-                  api_cuota_inicial: extractNumber(loteFresco.cuota_inicial),
-                  api_initial_tipo: String(loteFresco.initial_tipo || ""),
-                  api_initial_pct: extractNumber(loteFresco.initial_pct),
-                  api_initial_valor: extractNumber(loteFresco.initial_valor)
-                };
-              });
-              cacheLotesAPI[proyecto] = apiMapped;
-              if (isMounted) {
-                setBaseDeDatosLotes(apiMapped);
-                setCargandoBD(false);
-              }
-              return; 
-            }
-          }
-          throw new Error("Proyecto no encontrado en API");
-        } catch {
-          if (isMounted) setUsarAPI(false);
-        }
-      } else {
-        if (cacheLotesLocal) {
-          if (isMounted) {
-            setBaseDeDatosLotes(cacheLotesLocal);
-            setCargandoBD(false);
-          }
-          return;
-        }
+/** Busca una propiedad por nombre aproximado (insensible a mayúsculas/espacios). */
+export function getSafeVal(obj: Record<string, unknown>, propName: string): unknown {
+  const key = Object.keys(obj).find((k) => k.trim().toLowerCase().includes(propName.toLowerCase()));
+  return key ? obj[key] : undefined;
+}
 
-        try {
-          let rawData;
-          try {
-            const response = await fetch('/lotes.json');
-            if (!response.ok) throw new Error('Fallo local');
-            rawData = await response.json();
-          } catch {
-            const timestamp = new Date().getTime();
-            const githubRawUrl = `https://raw.githubusercontent.com/huguitoadm-OHSL/cotizador-celina-ohsl/main/public/lotes.json?t=${timestamp}`;
-            const fallbackResponse = await fetch(githubRawUrl);
-            if (!fallbackResponse.ok) throw new Error('Fallo github');
-            rawData = await fallbackResponse.json();
-          }
-          if (!Array.isArray(rawData)) rawData = [];
-          const normalizedData: LoteData[] = rawData.map(item => ({
-            proyecto: String(getSafeVal(item, 'proyecto') || "").trim().toUpperCase(),
-            uv: String(getSafeVal(item, 'uv') || "").trim().toUpperCase() || "SN", 
-            mzn: String(getSafeVal(item, 'mzn') || "").trim().toUpperCase(),
-            lote: String(getSafeVal(item, 'lote') || "").trim().toUpperCase(),
-            superficie: extractNumber(getSafeVal(item, 'superficie')),
-            precio: extractNumber(getSafeVal(item, 'precio')),
-            estado: String(getSafeVal(item, 'estado') || "LIBRE").trim().toUpperCase(),
-            categoria: String(getSafeVal(item, 'categoria') || "ESTÁNDAR").trim().toUpperCase(),
-            vendedor: String(getSafeVal(item, 'vendedor') || "NO ASIGNADO").trim().toUpperCase(),
-            api_cuota_inicial: extractNumber(getSafeVal(item, 'cuota_inicial')),
-            api_initial_tipo: String(getSafeVal(item, 'initial_tipo') || ""),
-            api_initial_pct: extractNumber(getSafeVal(item, 'initial_pct')),
-            api_initial_valor: extractNumber(getSafeVal(item, 'initial_valor'))
-          }));
-          const lotesPermitidos = normalizedData.filter(
-            l => !['CELINA 1', 'CELINA 2', 'PARAÍSO DEL NORTE'].includes(l.proyecto)
-          );
-          cacheLotesLocal = lotesPermitidos;
-          if (isMounted) {
-            setBaseDeDatosLotes(lotesPermitidos);
-            setCargandoBD(false);
-          }
-        } catch {
-          if (isMounted) {
-            setCargandoBD(false);
-            setUsarBD(false);
-          }
-        }
-      }
-    };
-    cargarDatos();
-    return () => { isMounted = false; };
-  }, [proyecto, isAuthenticated, usarAPI]); 
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 
-  useEffect(() => {
-    const link = document.createElement('link');
-    link.href = 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap';
-    link.rel = 'stylesheet';
-    document.head.appendChild(link);
-    return () => { document.head.removeChild(link); };
-  }, []);
+// ══════════════════════════════════════════════════════════════════════
+// services/inventory.ts
+// ══════════════════════════════════════════════════════════════════════
+const API_BASE = 'https://simulador.data-gc.net/api';
+const GITHUB_RAW =
+  'https://raw.githubusercontent.com/huguitoadm-OHSL/cotizador-celina-ohsl/main/public/lotes.json';
+const EXCLUIDOS_LOCAL = ['CELINA 1', 'CELINA 2', 'PARAÍSO DEL NORTE'];
 
-  useEffect(() => {
-    if (PROYECTOS_POR_REGIONAL[regional] && !PROYECTOS_POR_REGIONAL[regional].includes(proyecto)) {
-      setProyecto(PROYECTOS_POR_REGIONAL[regional][0] || "OTRO");
-    }
-  }, [regional, proyecto]);
+// ───────────────────────── estado ─────────────────────────
+export const normalizarEstado = (e: unknown): string => normalizeProjectName(e);
 
-  const handleUvChange = (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
-    setUv(e.target.value);
-    setMzn("");
-    setLote("");
-    setSuperficie("");
-    setPrecio("");
-    setCategoria("");
-  };
+/** Solo LIBRE/DISPONIBLE. Vacío o desconocido NO se interpreta como disponible. */
+export const esCotizable = (estado: string): boolean =>
+  (ESTADOS_COTIZABLES as readonly string[]).includes(normalizarEstado(estado));
 
-  const handleMznChange = (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
-    setMzn(e.target.value);
-    setLote("");
-    setSuperficie("");
-    setPrecio("");
-    setCategoria("");
-  };
+export const claveLote = (proyecto: string, uv: string, mzn: string, lote: string) =>
+  [proyecto, uv, mzn, lote].join('|');
 
-  const handleLoteChange = (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
-    setLote(e.target.value);
-  };
+// ───────────────────────── red ─────────────────────────
+class HttpError extends Error {
+  constructor(public status: number, msg: string) {
+    super(msg);
+  }
+}
 
-  useEffect(() => {
-    setUv("");
-    setMzn("");
-    setLote("");
-    setSuperficie("");
-    setPrecio("");
-    setInicialPorcentaje("");
-    setInicialMonto("");
-    setAños("");
-    setCategoria("");
-    setResultado(null);
-    setProyectoPersonalizado("");
-    setExpandedPlan(false);
-  }, [proyecto, tipoCotizacion]);
-
-  const lotesDelProyecto = useMemo(() => {
-    const aliases = [proyecto, `CELINA ${proyecto}`, ...(ALIAS_PROYECTOS[proyecto] || [])];
-    return baseDeDatosLotes?.filter(
-      l => aliases.some(alias => l.proyecto === alias || l?.proyecto?.includes(alias)) || aliases.includes(l.proyecto)
-    ) || [];
-  }, [baseDeDatosLotes, proyecto]);
-  
-  const tieneBD = lotesDelProyecto.length > 0;
-  const modoBD = usarBD && tieneBD;
-  
-  const lotesParaDropdown = useMemo(
-    () => lotesDelProyecto.filter(l => isAdmin || ["LIBRE", "DISPONIBLE", "BLOQUEADO", "RESERVADO", ""].includes(l.estado)),
-    [lotesDelProyecto, isAdmin]
-  );
-
-  const sortAlphaNum = (a: string, b: string) =>
-    String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
-
-  const uvsDisponibles = useMemo(
-    () => [...new Set(lotesParaDropdown.map(l => l.uv))].sort(sortAlphaNum),
-    [lotesParaDropdown]
-  );
-
-  const mznsDisponibles = useMemo(
-    () => [...new Set(lotesParaDropdown.filter(l => l.uv === uv).map(l => l.mzn))].sort(sortAlphaNum),
-    [lotesParaDropdown, uv]
-  );
-
-  const lotesDisponibles = useMemo(
-    () => lotesParaDropdown.filter(l => l.uv === uv && l.mzn === mzn).map(l => l.lote).sort(sortAlphaNum),
-    [lotesParaDropdown, uv, mzn]
-  );
-
-  useEffect(() => {
-    if (modoBD && uv && !uvsDisponibles.includes(uv)) setUv("");
-  }, [modoBD, uvsDisponibles, uv]);
-
-  useEffect(() => {
-    if (modoBD && mzn && !mznsDisponibles.includes(mzn)) setMzn("");
-  }, [modoBD, mznsDisponibles, mzn]);
-
-  useEffect(() => {
-    if (modoBD && lote && !lotesDisponibles.includes(lote)) setLote("");
-  }, [modoBD, lotesDisponibles, lote]);
-
-  useEffect(() => {
-    if (modoBD && uv && mzn && lote) {
-      const loteEncontrado = lotesDelProyecto.find(
-        l => String(l.uv) === String(uv) && String(l.mzn) === String(mzn) && String(l.lote) === String(lote)
-      );
-      if (loteEncontrado) {
-        setSuperficie(loteEncontrado.superficie.toString());
-        setPrecio(loteEncontrado.precio.toString()); 
-        setCategoria(loteEncontrado.categoria || "ESTÁNDAR");
-        const precioCalculado = loteEncontrado.superficie * loteEncontrado.precio;
-        let iniCalculada = loteEncontrado.api_cuota_inicial || 0;
-        
-        if (loteEncontrado.api_initial_tipo === '2' && loteEncontrado.api_initial_pct > 0) {
-          iniCalculada = Math.ceil((precioCalculado * loteEncontrado.api_initial_pct) / 100);
-          setPctInicialParametrizado(loteEncontrado.api_initial_pct);
-        } else if (loteEncontrado.api_initial_tipo === '1' && loteEncontrado.api_initial_valor > 0) {
-          iniCalculada = Math.round(loteEncontrado.api_initial_valor);
-          setPctInicialParametrizado(precioCalculado > 0 ? (iniCalculada / precioCalculado) * 100 : 7);
-        } else if (iniCalculada > 0 && precioCalculado > 0) {
-          setPctInicialParametrizado((iniCalculada / precioCalculado) * 100);
-        } else {
-          setPctInicialParametrizado(7);
-        }
-        
-        if (iniCalculada > 0) {
-          setModoInicial("monto");
-          setInicialMonto(iniCalculada.toString());
-          setInicialPorcentaje("");
-        } else {
-          setModoInicial("porcentaje");
-          setInicialPorcentaje("");
-          setInicialMonto("");
-        }
-      }
-    }
-  }, [modoBD, uv, mzn, lote, lotesDelProyecto]); 
-
-  // ============================================================================
-  // MOTOR DE CÁLCULO FINANCIERO DETERMINISTA (CAMPAÑA DICIEMBRE 2026)
-  // ============================================================================
-  const calcular = () => {
-    const sup = Number(superficie) || 0; 
-    const prec = Number(precio) || 0; 
-    const ans = tipoCotizacion === 'credito' ? (Number(años) || 0) : 0; 
-
-    if (!Number.isFinite(sup) || !Number.isFinite(prec) || sup <= 0 || prec <= 0) {
-      setResultado(null);
-      showNotification('⚠️ Ingresa superficie y precio mayores que cero.');
-      return;
-    }
-    if (!Number.isFinite(tcFlexible) || tcFlexible <= 0) {
-      setResultado(null);
-      showNotification('⚠️ Confirma un Tipo de Cambio válido.');
-      return;
-    }
-    if (tipoCotizacion === 'credito' && (!Number.isInteger(ans) || ans < 1 || ans > 14)) {
-      setResultado(null);
-      showNotification('⚠️ Selecciona un plazo entre 1 y 14 años.');
-      return;
-    }
-    
-    const valor_original = sup * prec;
-    const nombreProyectoFinal = proyecto === "OTRO" ? (proyectoPersonalizado || "PROYECTO ESPECIAL") : proyecto;
-    
-    let valor_final = 0;
-    let ahorro_total = 0;
-    let cuota_inicial = 0;
-    let pct_efectivo = 0;
-    let pago_puro = 0;
-    let seguro = 0;
-    let cbdi = 0;
-    let cuota_final = 0;
-    const planPagosDetallado: { nro: number; mesLabel: string; cuotaUsd: number }[] = [];
-    const planPlazosAlternativos: { año: number; cuotaUsd: string; cuotaBs: string; isCurrent: boolean }[] = [];
-    
-    const TC_FLEX_NUMBER = Number(tcFlexible);
-    let tcEfectivoAplicado = TC_FLEX_NUMBER;
-    let descPctMapeo = 0;
-    let totalBs_OpcionA = 0;
-    let totalBs_OpcionB = 0;
-    let descFijoBase = 0;
-    let descAnexoIII = 0;
-
-    if (tipoCotizacion === 'contado') {
-      const reglaContado = PROMOCION.contado[plazoLiquidacion] || PROMOCION.contado['1'];
-      descPctMapeo = reglaContado.pct;
-
-      ahorro_total = valor_original * descPctMapeo;
-      valor_final = valor_original - ahorro_total;
-      tcEfectivoAplicado = TC_FLEX_NUMBER * (1 - descPctMapeo);
-
-      totalBs_OpcionA = valor_final * TC_FLEX_NUMBER;
-      totalBs_OpcionB = totalBs_OpcionA;
-    } else {
-      descFijoBase = aplicarDescuentoCredito ? descuentoCreditoPorValor(valor_original) : 0;
-      descAnexoIII = aplicarDescuentoCredito ? descuentoPorIncrementoInicial(valor_original, escalaAnexoIIIActiva) : 0;
-      ahorro_total = descFijoBase + descAnexoIII;
-      valor_final = Math.max(0, valor_original - ahorro_total);
-      const base_para_inicial = valor_final;
-
-      if (modoInicial === 'porcentaje') {
-        pct_efectivo = Number(inicialPorcentaje) || 0;
-        cuota_inicial = base_para_inicial * (pct_efectivo / 100);
-      } else {
-        cuota_inicial = Number(inicialMonto) || 0;
-        pct_efectivo = base_para_inicial > 0 ? (cuota_inicial / base_para_inicial) * 100 : 0;
-      }
-
-      if (!Number.isFinite(cuota_inicial) || cuota_inicial < 0 || cuota_inicial > valor_final) {
-        setResultado(null);
-        showNotification('⚠️ La cuota inicial debe estar entre cero y el valor final del terreno.');
-        return;
-      }
-      if (!/^\d{4}-\d{2}$/.test(primerMesPago)) {
-        setResultado(null);
-        showNotification('⚠️ Revisa el primer mes de pago.');
-        return;
-      }
-
-      const saldo = valor_final - cuota_inicial;
-      const meses = ans * 12;
-      const tasa_anual = 0.121733;
-      const tasa = tasa_anual / 12;
-      const refSaldo = 34278.00;
-      const baseSeguro: Record<number, number> = {
-        1: 16.32, 2: 17.30, 3: 18.31, 4: 19.36, 5: 20.44, 6: 21.56, 7: 22.71,
-        8: 23.90, 9: 25.12, 10: 26.38, 11: 27.67, 12: 29.00, 13: 30.36, 14: 31.75
-      };
-      
-      pago_puro = tasa === 0
-        ? saldo / meses
-        : saldo * (tasa * Math.pow(1 + tasa, meses)) / (Math.pow(1 + tasa, meses) - 1);
-      if (isNaN(pago_puro) || !isFinite(pago_puro)) pago_puro = 0;
-      const factorSeguro = baseSeguro[ans]
-        ? (baseSeguro[ans] / refSaldo)
-        : (26.38 + (ans - 10) * 1.3) / refSaldo;
-      seguro = saldo * factorSeguro;
-      cuota_final = pago_puro + seguro + cbdi;
-
-      const mesesNombres = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-      const [añoInicio, mesInicio] = primerMesPago.split('-').map(Number);
-      const mesInicioIndex = mesInicio - 1; 
-
-      for (let m = 1; m <= meses; m++) {
-        const currentMIndex = (mesInicioIndex + (m - 1)) % 12;
-        const currentY = añoInicio + Math.floor((mesInicioIndex + (m - 1)) / 12);
-        planPagosDetallado.push({
-          nro: m, 
-          mesLabel: `${mesesNombres[currentMIndex]} ${currentY}`,
-          cuotaUsd: cuota_final
-        });
-      }
-
-      for (let i = 14; i >= 1; i--) {
-        const m_i = i * 12;
-        let pp_i = tasa === 0
-          ? saldo / m_i
-          : saldo * (tasa * Math.pow(1 + tasa, m_i)) / (Math.pow(1 + tasa, m_i) - 1);
-        if (isNaN(pp_i) || !isFinite(pp_i)) pp_i = 0;
-        const fS_i = baseSeguro[i]
-          ? (baseSeguro[i] / refSaldo)
-          : (26.38 + (i - 10) * 1.3) / refSaldo;
-        const c_final_i = pp_i + (saldo * fS_i) + cbdi;
-
-        planPlazosAlternativos.push({
-          año: i,
-          cuotaUsd: formatMoney(c_final_i),
-          cuotaBs: formatMoney(c_final_i * TC_FLEX_NUMBER),
-          isCurrent: i === ans
-        });
-      }
-    }
-    
-    const formatPct = (pct_efectivo % 1 === 0) ? pct_efectivo.toFixed(0) : pct_efectivo.toFixed(2);
-    setResultado({
-      nombreCliente: nombreCliente.trim(),
-      fechaTC,
-      primerMesPago,
-      tipoCotizacion,
-      regional,
-      proyecto: nombreProyectoFinal,
-      uv,
-      mzn,
-      lote,
-      superficie: sup,
-      categoria,
-      valorOriginalRaw: valor_original, 
-      valorOriginal: formatMoney(valor_original), 
-      valorFinal: formatMoney(valor_final), 
-      valorFinalBs: formatMoney(valor_final * TC_FLEX_NUMBER), 
-      ahorroTotalRaw: ahorro_total, 
-      ahorroTotal: formatMoney(ahorro_total),
-      inicialRaw: cuota_inicial, 
-      inicial: formatMoney(cuota_inicial), 
-      inicialBs: formatMoney(cuota_inicial * TC_FLEX_NUMBER), 
-      inicialPct: formatPct,
-      saldoRaw: tipoCotizacion === 'credito' ? valor_final - cuota_inicial : 0, 
-      mensualRaw: cuota_final, 
-      mensual: formatMoney(cuota_final), 
-      mensualBs: formatMoney(cuota_final * TC_FLEX_NUMBER), 
-      plazo: ans, 
-      planPagosDetallado,
-      planPlazosAlternativos, 
-      descPctAplicado: descPctMapeo,
-      tcOriginal: TC_FLEX_NUMBER,
-      tcEfectivo: tcEfectivoAplicado,
-      totalBsA: formatMoney(totalBs_OpcionA),
-      totalBsB: formatMoney(totalBs_OpcionB),
-      plazoLiquidacionVisual: PROMOCION.contado[plazoLiquidacion]?.label || PROMOCION.contado['1'].label,
-      descuentoFijoAplicado: descFijoBase,
-      descuentoAnexoIIIAplicado: descAnexoIII,
-      escalaAnexoIIILabel: ETIQUETAS_ANEXO_III[escalaAnexoIIIActiva],
-      descuentoM2Equivalente: tipoCotizacion === 'credito' && aplicarDescuentoCredito && sup > 0
-        ? ahorro_total / sup
-        : 0,
-      timestampId: new Date().getTime()
+const esperar = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(t);
+      reject(new DOMException('Aborted', 'AbortError'));
     });
-    setCopiado(false); 
-  };
+  });
 
-  const handleProcesar = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsCalculating(true);
-    setTimeout(() => {
-      try {
-        calcular();
-      } catch {
-        showNotification("⚠️ Error de ingesta de datos. Revisa la integridad del lote.");
-      } finally { 
-        setIsCalculating(false); 
-        if (resultadosRef.current) {
-          resultadosRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }
-    }, 350);
-  };
-
-  // ============================================================================
-  // PLANTILLA DE WHATSAPP B2C DE ALTA CONVERSIÓN
-  // ============================================================================
-  const getTextToCopy = () => {
-    if (!resultado) return '';
-    const r = resultado;
-    const destinatario = r.nombreCliente ? `*${r.nombreCliente}*` : `*[Nombre_Cliente]*`;
-    const saludo = `Hola ${destinatario}, te comparto la propuesta oficial de inversión con los beneficios de nuestra *Campaña Diciembre 2026*:\n\n`;
-    const catLine = r.categoria && r.categoria !== 'ESTÁNDAR' ? `🏷️ *Categoría:* ${r.categoria}\n` : '';
-    const encabezado = `📍 *Proyecto:* ${r.proyecto}\n📐 *Ubicación:* UV ${r.uv || '-'} | MZN ${r.mzn || '-'} | Lote ${r.lote || '-'} (${r.superficie} m²)\n${catLine}💎 *Precio de lista:* US$ ${r.valorOriginal}\n📅 *TC Referencial (${fechaLegible(r.fechaTC)}):* Bs ${r.tcOriginal.toFixed(2)}\n\n`;
-
-    if (r.tipoCotizacion === 'contado') {
-      return saludo + encabezado +
-        `🔥 *MODALIDAD: ${r.plazoLiquidacionVisual.toUpperCase()}*\n` +
-        `🎁 *Descuento Campaña (${(r.descPctAplicado * 100).toFixed(0)}%):* -US$ ${r.ahorroTotal}\n` +
-        `✅ *Valor Final de Inversión:* *US$ ${r.valorFinal}*\n` +
-        `💵 *Equivalencia Total Hoy:* *Bs ${r.totalBsA}* (TC equiv. Bs ${r.tcEfectivo.toFixed(2)})\n\n` +
-        `⏳ *Nota:* Beneficio exclusivo por campaña vigente. ¿Agendamos la reserva de tu terreno hoy?`;
-    }
-
-    const bonoAnexoLine = r.descuentoAnexoIIIAplicado > 0
-      ? `🚀 *Bono Anexo III (${r.escalaAnexoIIILabel}):* -US$ ${formatMoney(r.descuentoAnexoIIIAplicado)}\n`
-      : '';
-
-    const bloqueDescuentos = r.ahorroTotalRaw > 0
-      ? `🎁 *Beneficio Campaña A Plazos:* -US$ ${formatMoney(r.descuentoFijoAplicado)}\n` +
-        bonoAnexoLine +
-        `✨ *Ahorro Total Directo:* *US$ ${r.ahorroTotal}* (Equiv. US$ ${formatMoney(r.descuentoM2Equivalente)}/m²)\n`
-      : '';
-
-    return saludo + encabezado +
-      `💳 *INVERSIÓN A CRÉDITO DIRECTO (SIN BANCOS)*\n` +
-      bloqueDescuentos +
-      `✅ *Valor Final del Terreno:* *US$ ${r.valorFinal}*\n\n` +
-      `📊 *Plan de Financiamiento (${r.plazo} ${r.plazo === 1 ? 'año' : 'años'}):*\n` +
-      `🔹 *Cuota Inicial (${r.inicialPct}%):* US$ ${r.inicial} (*Bs ${r.inicialBs}*)\n` +
-      `🔹 *Cuota Mensual Fija:* *US$ ${r.mensual}* (Ref. hoy: *Bs ${r.mensualBs}*)\n\n` +
-      `🛡️ *Aprobación inmediata a sola firma.* ¿Confirmamos la reserva de esta ubicación antes de que cambie su disponibilidad?`;
-  };
-
-  const enviarWhatsApp = () => { 
-    if (!resultado) return; 
-    window.open(`https://wa.me/?text=${encodeURIComponent(getTextToCopy())}`, '_blank', 'noopener,noreferrer'); 
-  };
-
-  const copiarTexto = async () => {
-    if (!resultado) return;
+async function fetchJson(url: string, signal?: AbortSignal, reintentos = 1): Promise<unknown> {
+  let ultimo: unknown;
+  for (let intento = 0; intento <= reintentos; intento++) {
     try {
-      const mensaje = getTextToCopy();
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(mensaje);
-      } else {
-        const field = document.createElement('textarea');
-        field.value = mensaje;
-        field.style.position = 'fixed';
-        field.style.left = '-9999px';
-        document.body.appendChild(field);
-        try {
-          field.select();
-          if (!document.execCommand('copy')) throw new Error('No se pudo copiar');
-        } finally {
-          field.remove();
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
+      ultimo = err;
+      const reintentable = !(err instanceof HttpError) || err.status >= 500;
+      if (!reintentable || intento === reintentos) break;
+      await esperar(600 * (intento + 1), signal);
+    }
+  }
+  throw ultimo;
+}
+
+// ───────────────────────── mapeo y validación ─────────────────────────
+function mapearLote(raw: Record<string, unknown>, canonico: string, desdeApi: boolean, estadoSiFalta = ''): LoteData | null {
+  const get = (k: string) => (desdeApi ? raw[k] : getSafeVal(raw, k));
+  const loteTxt = String(get('lote') ?? '').trim().toUpperCase();
+  if (!loteTxt) return null;
+  const uv = String(get('uv') ?? '').trim().toUpperCase() || 'SN';
+  const mznRaw = desdeApi ? raw.manzano : getSafeVal(raw, 'mzn');
+  const mzn = String(mznRaw ?? '').trim().toUpperCase() || (desdeApi ? 'SN' : '');
+  const keyPrecio = Object.keys(raw).find((k) => /prec|pric/i.test(k));
+  const precio = desdeApi ? extractNumber(keyPrecio ? raw[keyPrecio] : 0) : extractNumber(getSafeVal(raw, 'precio'));
+  const sup = desdeApi ? extractNumber(raw.mt2 || raw.superficie) : extractNumber(getSafeVal(raw, 'superficie'));
+  return {
+    id: claveLote(canonico, uv, mzn, loteTxt),
+    proyecto: canonico,
+    uv,
+    mzn,
+    lote: loteTxt,
+    superficie: sup,
+    precio,
+    // Estado ausente NO se rellena con "LIBRE" a ciegas (v3.0 sí lo hacía): queda vacío = no cotizable,
+    // salvo que la API lo respalde con su propio conteo (ver desdeApi → `estadoSiFalta`).
+    estado: String((desdeApi ? raw.estado : getSafeVal(raw, 'estado')) ?? '').trim().toUpperCase() || estadoSiFalta,
+    categoria:
+      String((desdeApi ? raw.categoria : getSafeVal(raw, 'categoria')) ?? '').trim().toUpperCase() || 'ESTÁNDAR',
+    vendedor: desdeApi ? 'API VIVA' : String(getSafeVal(raw, 'vendedor') || 'NO ASIGNADO').trim().toUpperCase(),
+    api_cuota_inicial: extractNumber(get('cuota_inicial')),
+    api_initial_tipo: String(get('initial_tipo') ?? ''),
+    api_initial_pct: extractNumber(get('initial_pct')),
+    api_initial_valor: extractNumber(get('initial_valor'))
+  };
+}
+
+function dedupe(lotes: LoteData[]): LoteData[] {
+  const vistos = new Set<string>();
+  return lotes.filter((l) => (vistos.has(l.id) ? false : (vistos.add(l.id), true)));
+}
+
+// ───────────────────────── caché ─────────────────────────
+const cacheProyecto = new Map<string, InventorySnapshot>(); // `${fuente}:${canonico}`
+let cacheLocal: { rows: Record<string, unknown>[]; fetchedAt: number; source: InventorySource } | null = null;
+let cacheProyectosApi: { data: Record<string, unknown>[]; fetchedAt: number } | null = null;
+
+const fresco = (t: number, ttl = INVENTARIO_TTL_MS) => Date.now() - t < ttl;
+
+export const inventarioDesactualizado = (s: InventorySnapshot, ahora = Date.now()): boolean =>
+  ahora - s.fetchedAt > INVENTARIO_STALE_MS;
+
+export function limpiarCacheInventario() {
+  cacheProyecto.clear();
+  cacheLocal = null;
+  cacheProyectosApi = null;
+}
+
+// ───────────────────────── fuentes ─────────────────────────
+async function desdeApi(canonico: string, signal?: AbortSignal): Promise<InventorySnapshot> {
+  if (!cacheProyectosApi || !fresco(cacheProyectosApi.fetchedAt)) {
+    const dp = await fetchJson(`${API_BASE}/proyectos`, signal);
+    if (!isRecord(dp) || !Array.isArray(dp.proyectos)) throw new Error('Respuesta de proyectos inválida');
+    cacheProyectosApi = { data: dp.proyectos.filter(isRecord), fetchedAt: Date.now() };
+  }
+  const p = cacheProyectosApi.data.find((x) => resolveProjectId(x.proyecto) === canonico);
+  if (!p || p.project_id === undefined || p.project_id === null) throw new Error('Proyecto no encontrado en API');
+  const dl = await fetchJson(`${API_BASE}/lotes?project_id=${encodeURIComponent(String(p.project_id))}`, signal);
+  if (!isRecord(dl) || !Array.isArray(dl.lotes)) throw new Error('Respuesta de lotes inválida');
+  const filas = dl.lotes.filter(isRecord);
+  /**
+   * La API real (verificado 18/12/2026) no envía `estado` por lote, pero /proyectos informa `lotes_libres`
+   * y /lotes devuelve exactamente esa cantidad. Solo si NINGUNA fila trae estado y el conteo coincide con
+   * `lotes_libres` se consideran LIBRES; si no coincide, siguen sin estado (no cotizables para asesores).
+   */
+  const sinEstado = filas.every((r) => String(r.estado ?? '').trim() === '');
+  const libresApi = typeof p.lotes_libres === 'number' ? p.lotes_libres : NaN;
+  const conteoRespalda = sinEstado && filas.length > 0 && libresApi === filas.length;
+  const lotes = dedupe(
+    filas.map((r) => mapearLote(r, canonico, true, conteoRespalda ? 'LIBRE' : '')).filter((l): l is LoteData => l !== null)
+  );
+  return {
+    proyecto: canonico, lotes, source: 'api', fetchedAt: Date.now(),
+    estadoOrigen: conteoRespalda ? 'conteo_api' : 'campo'
+  };
+}
+
+async function cargarLocal(signal?: AbortSignal) {
+  if (cacheLocal && fresco(cacheLocal.fetchedAt)) return cacheLocal;
+  let data: unknown;
+  let source: InventorySource = 'local';
+  try {
+    data = await fetchJson('/lotes.json', signal, 0);
+    if (!Array.isArray(data)) throw new Error('lotes.json inválido');
+  } catch (e) {
+    if (signal?.aborted || (e as Error)?.name === 'AbortError') throw e;
+    data = await fetchJson(`${GITHUB_RAW}?t=${Date.now()}`, signal, 0);
+    source = 'github';
+  }
+  if (!Array.isArray(data)) throw new Error('lotes.json inválido');
+  cacheLocal = { rows: data.filter(isRecord), fetchedAt: Date.now(), source };
+  return cacheLocal;
+}
+
+async function desdeLocal(canonico: string, signal?: AbortSignal): Promise<InventorySnapshot> {
+  const base = await cargarLocal(signal);
+  const lotes = dedupe(
+    base.rows
+      .filter((r) => {
+        const nombre = String(getSafeVal(r, 'proyecto') ?? '').trim().toUpperCase();
+        return !EXCLUIDOS_LOCAL.includes(nombre) && resolveProjectId(nombre) === canonico;
+      })
+      .map((r) => mapearLote(r, canonico, false))
+      .filter((l): l is LoteData => l !== null)
+  );
+  return { proyecto: canonico, lotes, source: base.source, fetchedAt: base.fetchedAt };
+}
+
+export interface CargaInventario {
+  snapshot: InventorySnapshot;
+  /** La fuente preferida falló y se usó otra / una copia en caché. */
+  degradado: boolean;
+  error?: string;
+}
+
+/**
+ * Carga inventario del proyecto canónico. Preferencia API → respaldo lotes.json → copia en caché.
+ * Cancelable con `signal`. Nunca devuelve datos de otro proyecto (coincidencia exacta por alias).
+ */
+export async function cargarInventario(
+  canonico: string,
+  preferida: 'api' | 'local',
+  signal?: AbortSignal,
+  forzar = false
+): Promise<CargaInventario> {
+  const ck = `${preferida}:${canonico}`;
+  const previo = cacheProyecto.get(ck);
+  if (previo && !forzar && fresco(previo.fetchedAt)) return { snapshot: previo, degradado: false };
+
+  const orden: Array<'api' | 'local'> = preferida === 'api' ? ['api', 'local'] : ['local'];
+  let ultimoError = '';
+  for (const fuente of orden) {
+    try {
+      const snap = fuente === 'api' ? await desdeApi(canonico, signal) : await desdeLocal(canonico, signal);
+      cacheProyecto.set(`${fuente}:${canonico}`, snap);
+      if (fuente === preferida) cacheProyecto.set(ck, snap);
+      return { snapshot: snap, degradado: fuente !== preferida };
+    } catch (e) {
+      if (signal?.aborted || (e as Error)?.name === 'AbortError') throw e;
+      ultimoError = (e as Error)?.message || 'Error de red';
+    }
+  }
+  if (previo) return { snapshot: previo, degradado: true, error: ultimoError };
+  throw new Error(ultimoError || 'No se pudo cargar el inventario');
+}
+
+/** ¿La fuente informa estado de los lotes? Si ninguno lo trae, no se puede verificar disponibilidad. */
+export const fuenteInformaEstado = (lotes: LoteData[]): boolean =>
+  lotes.length === 0 || lotes.some((l) => l.estado !== '');
+
+// ══════════════════════════════════════════════════════════════════════
+// utils/money.ts
+// ══════════════════════════════════════════════════════════════════════
+/** Redondeo a centavos, estable frente al ruido de coma flotante. */
+export const round2 = (n: number): number => {
+  if (!Number.isFinite(n)) return 0;
+  const sign = n < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(n) + Number.EPSILON) * 100)) / 100;
+};
+
+const fmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export const formatMoney = (amount: number): string =>
+  Number.isFinite(amount) ? fmt.format(amount) : '0.00';
+
+export const formatPct = (pct: number): string => {
+  if (!Number.isFinite(pct)) return '0';
+  const r = Math.round(pct * 100) / 100;
+  return Number.isInteger(r) ? r.toFixed(0) : r.toFixed(2).replace(/0$/, '');
+};
+
+// ══════════════════════════════════════════════════════════════════════
+// utils/dates.ts
+// ══════════════════════════════════════════════════════════════════════
+/** Fecha ISO (YYYY-MM-DD) en la zona horaria de Bolivia. */
+export const fechaBolivia = (now: Date = new Date()): string =>
+  new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/La_Paz',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now);
+
+export const fechaLegible = (iso: string): string => iso.split('-').reverse().join('/');
+
+export const diasEntre = (desdeIso: string, hastaIso: string): number => {
+  const a = Date.parse(`${desdeIso}T00:00:00Z`);
+  const b = Date.parse(`${hastaIso}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.round((b - a) / 86_400_000);
+};
+
+export const siguienteMes = (hoyIso: string = fechaBolivia()): string => {
+  const [y, m] = hoyIso.split('-').map(Number);
+  return `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}`;
+};
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/commercial/campaigns.ts
+// ══════════════════════════════════════════════════════════════════════
+/** Tolerancia para comparar porcentajes sin ruido de coma flotante. */
+export const PCT_EPS = 1e-9;
+
+export interface ActiveCampaign {
+  kind: ProjectKind;
+  projectId: string | null;
+  label: string;
+  rule: CampaignRule | null;
+  /** false si la campaña está inactiva o fuera de su ventana de fechas. */
+  vigente: boolean;
+  avisos: string[];
+}
+
+export function campaignVigente(
+  fecha: string = fechaBolivia(),
+  status: CampaignStatus = CAMPAIGN_STATUS
+): { vigente: boolean; motivo?: string } {
+  if (!status.activa) return { vigente: false, motivo: 'La campaña está desactivada.' };
+  if (fecha < status.vigenteDesde) {
+    return { vigente: false, motivo: `La campaña rige desde ${status.vigenteDesde}.` };
+  }
+  if (status.vigenteHasta && fecha > status.vigenteHasta) {
+    return { vigente: false, motivo: `La campaña finalizó el ${status.vigenteHasta}.` };
+  }
+  return { vigente: true };
+}
+
+/**
+ * Precedencia: 1) excluido, 2) Muyurina, 3) Jardines del Bosque, 4) general (proyecto conocido),
+ * 5) desconocido → sin descuentos automáticos.
+ */
+export function getActiveCampaign(
+  proyecto: unknown,
+  fecha: string = fechaBolivia(),
+  status: CampaignStatus = CAMPAIGN_STATUS
+): ActiveCampaign {
+  const projectId = resolveProjectId(proyecto);
+  const avisos: string[] = [];
+  const vig = campaignVigente(fecha, status);
+  if (!vig.vigente && vig.motivo) avisos.push(vig.motivo);
+
+  let kind: ProjectKind;
+  if (!projectId) {
+    kind = 'desconocido';
+    avisos.push('Proyecto no reconocido: no se aplican descuentos automáticos sin validación comercial.');
+  } else if ((PROYECTOS_EXCLUIDOS as readonly string[]).includes(projectId)) {
+    kind = 'excluido';
+    const pendiente = PROYECTOS_IDENTIDAD_PENDIENTE[projectId];
+    if (pendiente) avisos.push(pendiente);
+  } else if (projectId === PROYECTO_MUYURINA) kind = 'muyurina';
+  else if (projectId === PROYECTO_JARDINES) kind = 'jardines';
+  else kind = 'general';
+
+  const rule = kind === 'desconocido' ? null : CAMPAIGN_RULES[kind];
+  return {
+    kind,
+    projectId,
+    label: rule?.label ?? 'Proyecto sin campaña validada',
+    rule,
+    vigente: vig.vigente,
+    avisos
+  };
+}
+
+const tiersOf = (c: ActiveCampaign): CreditTier[] => (c.vigente && c.rule ? c.rule.creditTiers : []);
+
+/** Tramo que corresponde a un % de cuota inicial (null si es inferior al mínimo o no hay tramos). */
+export function tierForPct(campaign: ActiveCampaign, pct: number): CreditTier | null {
+  const tiers = tiersOf(campaign);
+  let hit: CreditTier | null = null;
+  for (const t of tiers) if (pct + PCT_EPS >= t.minPct) hit = t;
+  return hit;
+}
+
+/** Descuento máximo a crédito (%) para una cuota inicial dada (%). */
+export function getMaximumCreditDiscount(campaign: ActiveCampaign, pctInicial: number): number {
+  return tierForPct(campaign, pctInicial)?.discountPct ?? 0;
+}
+
+/** Descuento máximo al contado (%) según días de liquidación. Más de `cashMaxDays` → 0. */
+export function getMaximumCashDiscount(campaign: ActiveCampaign, diasLiquidacion: number): number {
+  if (!campaign.vigente || !campaign.rule) return 0;
+  if (!Number.isFinite(diasLiquidacion) || diasLiquidacion < 0) return 0;
+  return diasLiquidacion <= campaign.rule.cashMaxDays ? campaign.rule.cashDiscountPct : 0;
+}
+
+export interface DownPaymentCheck {
+  ok: boolean;
+  minPct: number;
+  reason?: string;
+}
+
+/** Mínimo efectivo: mínimo de campaña (2 %) o, si es mayor, un mínimo obligatorio confirmado del lote. */
+export function validateDownPayment(
+  campaign: ActiveCampaign,
+  pctInicial: number,
+  minimoObligatorioPct = 0
+): DownPaymentCheck {
+  const minCampana = tiersOf(campaign).length ? INICIAL_MINIMA_PCT : 0;
+  const minPct = Math.max(minCampana, Number.isFinite(minimoObligatorioPct) ? minimoObligatorioPct : 0);
+  if (!Number.isFinite(pctInicial) || pctInicial < 0) {
+    return { ok: false, minPct, reason: 'La cuota inicial no es válida.' };
+  }
+  if (pctInicial + PCT_EPS < minPct) {
+    return { ok: false, minPct, reason: `La cuota inicial mínima es ${minPct}%.` };
+  }
+  if (pctInicial >= 100 - PCT_EPS) {
+    return { ok: false, minPct, reason: 'La cuota inicial no puede cubrir el 100%: use la modalidad al contado.' };
+  }
+  return { ok: true, minPct };
+}
+
+export interface AppliedDiscountCheck {
+  ok: boolean;
+  appliedPct: number;
+  reason?: string;
+}
+
+/** Valida un descuento manual: puede ser menor o igual al máximo; nunca mayor ni negativo. */
+export function validateAppliedDiscount(maxPct: number, appliedPct: number | null | undefined): AppliedDiscountCheck {
+  if (appliedPct === null || appliedPct === undefined || (typeof appliedPct === 'number' && Number.isNaN(appliedPct))) {
+    return { ok: true, appliedPct: maxPct };
+  }
+  if (!Number.isFinite(appliedPct) || appliedPct < 0) {
+    return { ok: false, appliedPct: maxPct, reason: 'El descuento aplicado no puede ser negativo.' };
+  }
+  if (appliedPct > maxPct + PCT_EPS) {
+    return {
+      ok: false,
+      appliedPct: maxPct,
+      reason: `El descuento máximo autorizado es ${maxPct}%; no se permite superarlo.`
+    };
+  }
+  return { ok: true, appliedPct };
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/commercial/pricing.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * calculateCommercialPrice — motor determinista de precio comercial.
+ *
+ * BASE DE LA CUOTA INICIAL: el precio FINAL descontado (misma referencia que v3.0).
+ *   inicial($) = precioFinal × inicial(%)
+ *
+ * DEPENDENCIA CIRCULAR (descuento ⇄ % de inicial) y cómo se resuelve:
+ *  - Inicial por PORCENTAJE: el % elige el tramo directamente; luego precioFinal e inicial($).
+ *  - Inicial por MONTO sin descuento manual: se recorren los tramos del más alto al más bajo y se
+ *    elige el PRIMERO consistente, es decir, aquel donde  monto / precioFinal(tramo) ≥ mínimo del tramo.
+ *    Un tramo más alto baja el precio final y sube el %, por lo que el primer tramo consistente
+ *    es único y estable. El % resultante siempre cae dentro del tramo aplicado.
+ *  - Inicial por MONTO con descuento manual: el % se calcula sobre el precio final con ese descuento y
+ *    se verifica que el descuento no supere el máximo de ese %.
+ * Nunca se combinan descuentos. Todos los importes se redondean a centavos.
+ */
+
+export interface PriceInput {
+  proyecto: string;
+  /** Superficie × precio por m², en USD. */
+  precioLista: number;
+  modalidad: Modalidad;
+  /** Bs por USD. Por defecto el TC autorizado en config. */
+  tc?: number;
+  /** Fecha de la cotización (YYYY-MM-DD). */
+  fecha?: string;
+  // — crédito —
+  modoInicial?: ModoInicial;
+  /** % (modo porcentaje) o USD (modo monto). */
+  inicialValor?: number;
+  /** Mínimo obligatorio del lote, solo si fue confirmado por el negocio. */
+  minInicialObligatorioPct?: number;
+  // — contado —
+  diasLiquidacion?: number;
+  // — ambos —
+  /** Descuento manual (%) ≤ máximo. null/undefined = aplicar el máximo autorizado. */
+  descuentoManualPct?: number | null;
+}
+
+export interface PriceResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  kind: ProjectKind;
+  projectId: string | null;
+  campaignLabel: string;
+  campaignVigente: boolean;
+  modalidad: Modalidad;
+  tc: number;
+  precioLista: number;
+  descuentoMaximoPct: number;
+  descuentoAplicadoPct: number;
+  /** Ahorro monetario = precioLista − precioFinal. */
+  ahorro: number;
+  precioFinal: number;
+  precioFinalBs: number;
+  precioListaBs: number;
+  /** TC equivalente: representación ALTERNATIVA del mismo beneficio (no se acumula). */
+  tcEquivalente: number;
+  // crédito
+  inicialPct: number;
+  inicialMonto: number;
+  inicialMontoBs: number;
+  saldoFinanciar: number;
+  /** Tramo aplicado (si lo hubo). */
+  tramoMinPct: number | null;
+  /** Mínimo de inicial exigible (%). */
+  inicialMinimaPct: number;
+}
+
+const vacio = (input: PriceInput, tc: number): PriceResult => ({
+  ok: false,
+  errors: [],
+  warnings: [],
+  kind: 'desconocido',
+  projectId: null,
+  campaignLabel: '',
+  campaignVigente: false,
+  modalidad: input.modalidad,
+  tc,
+  precioLista: 0,
+  descuentoMaximoPct: 0,
+  descuentoAplicadoPct: 0,
+  ahorro: 0,
+  precioFinal: 0,
+  precioFinalBs: 0,
+  precioListaBs: 0,
+  tcEquivalente: tc,
+  inicialPct: 0,
+  inicialMonto: 0,
+  inicialMontoBs: 0,
+  saldoFinanciar: 0,
+  tramoMinPct: null,
+  inicialMinimaPct: 0
+});
+
+const finalConDescuento = (lista: number, pct: number) => round2(lista - round2((lista * pct) / 100));
+
+export function calculateCommercialPrice(input: PriceInput): PriceResult {
+  const tc = input.tc ?? TIPO_DE_CAMBIO.valor;
+  const r = vacio(input, tc);
+  const lista = round2(input.precioLista);
+
+  if (!Number.isFinite(lista) || lista <= 0) {
+    r.errors.push('El valor del lote debe ser mayor que cero.');
+    return r;
+  }
+  if (!Number.isFinite(tc) || tc <= 0) {
+    r.errors.push('El tipo de cambio debe ser mayor que cero.');
+    return r;
+  }
+
+  const camp = getActiveCampaign(input.proyecto, input.fecha ?? fechaBolivia());
+  r.kind = camp.kind;
+  r.projectId = camp.projectId;
+  r.campaignLabel = camp.label;
+  r.campaignVigente = camp.vigente;
+  r.warnings.push(...camp.avisos);
+  r.precioLista = lista;
+  r.precioListaBs = round2(lista * tc);
+
+  const manual = input.descuentoManualPct ?? null;
+
+  // ───────────────────────── CONTADO ─────────────────────────
+  if (input.modalidad === 'contado') {
+    const dias = input.diasLiquidacion ?? 0;
+    const max = getMaximumCashDiscount(camp, dias);
+    if (camp.vigente && camp.rule && camp.rule.cashDiscountPct > 0 && max === 0) {
+      r.warnings.push(
+        `La liquidación en más de ${camp.rule.cashMaxDays} días no califica para el descuento al contado.`
+      );
+    }
+    const chk = validateAppliedDiscount(max, manual);
+    if (!chk.ok) {
+      r.errors.push(chk.reason!);
+      return r;
+    }
+    r.descuentoMaximoPct = max;
+    r.descuentoAplicadoPct = chk.appliedPct;
+    r.precioFinal = finalConDescuento(lista, chk.appliedPct);
+    r.ahorro = round2(lista - r.precioFinal);
+    r.precioFinalBs = round2(r.precioFinal * tc);
+    r.tcEquivalente = round2(tc * (1 - chk.appliedPct / 100));
+    r.ok = true;
+    return r;
+  }
+
+  // ───────────────────────── CRÉDITO ─────────────────────────
+  const modo: ModoInicial = input.modoInicial ?? 'porcentaje';
+  const valor = Number(input.inicialValor);
+  if (!Number.isFinite(valor) || valor < 0) {
+    r.errors.push('Ingresa una cuota inicial válida.');
+    return r;
+  }
+  const minObl = input.minInicialObligatorioPct ?? 0;
+  const tiers: CreditTier[] = camp.vigente && camp.rule ? camp.rule.creditTiers : [];
+  // Mínimo informativo (el mismo que usa validateDownPayment)
+  r.inicialMinimaPct = validateDownPayment(camp, 0, minObl).minPct;
+
+  let pct = 0;
+  let precioFinal = lista;
+  let aplicado = 0;
+  let max = 0;
+  let tramo: CreditTier | null = null;
+  let montoInicial = 0;
+
+  if (modo === 'porcentaje') {
+    pct = valor;
+    const dp = validateDownPayment(camp, pct, minObl);
+    if (!dp.ok) {
+      r.errors.push(dp.reason!);
+      return r;
+    }
+    tramo = tierForPct(camp, pct);
+    max = getMaximumCreditDiscount(camp, pct);
+    const chk = validateAppliedDiscount(max, manual);
+    if (!chk.ok) {
+      r.errors.push(chk.reason!);
+      return r;
+    }
+    aplicado = chk.appliedPct;
+    precioFinal = finalConDescuento(lista, aplicado);
+    montoInicial = round2((precioFinal * pct) / 100);
+  } else {
+    montoInicial = round2(valor);
+    if (manual !== null && !Number.isNaN(manual)) {
+      // Descuento manual fijo: el % se mide sobre el precio con ese descuento.
+      const vm = validateAppliedDiscount(Number.POSITIVE_INFINITY, manual);
+      if (!vm.ok) {
+        r.errors.push(vm.reason!);
+        return r;
+      }
+      precioFinal = finalConDescuento(lista, manual);
+      pct = precioFinal > 0 ? (montoInicial / precioFinal) * 100 : 0;
+      const dp = validateDownPayment(camp, pct, minObl);
+      if (!dp.ok) {
+        r.errors.push(dp.reason!);
+        return r;
+      }
+      tramo = tierForPct(camp, pct);
+      max = getMaximumCreditDiscount(camp, pct);
+      const chk = validateAppliedDiscount(max, manual);
+      if (!chk.ok) {
+        r.errors.push(chk.reason!);
+        return r;
+      }
+      aplicado = chk.appliedPct;
+    } else if (tiers.length === 0) {
+      precioFinal = lista;
+      pct = (montoInicial / precioFinal) * 100;
+      const dp = validateDownPayment(camp, pct, minObl);
+      if (!dp.ok) {
+        r.errors.push(dp.reason!);
+        return r;
+      }
+    } else {
+      // Tramo más alto cuyo % (sobre SU precio final) sea consistente.
+      let elegido: { t: CreditTier; pf: number; p: number } | null = null;
+      for (let i = tiers.length - 1; i >= 0; i--) {
+        const t = tiers[i];
+        const pf = finalConDescuento(lista, t.discountPct);
+        const p = pf > 0 ? (montoInicial / pf) * 100 : 0;
+        if (p + PCT_EPS >= t.minPct) {
+          elegido = { t, pf, p };
+          break;
         }
       }
-      setCopiado(true);
-      showNotification('✅ Cotización copiada al portapapeles.');
+      if (!elegido) {
+        const t0 = tiers[0];
+        const pf0 = finalConDescuento(lista, t0.discountPct);
+        const minimo = round2((pf0 * Math.max(t0.minPct, minObl)) / 100);
+        r.errors.push(`La cuota inicial mínima es ${Math.max(t0.minPct, minObl)}% (US$ ${minimo.toFixed(2)} para este lote).`);
+        return r;
+      }
+      pct = elegido.p;
+      const dp = validateDownPayment(camp, pct, minObl);
+      if (!dp.ok) {
+        r.errors.push(dp.reason!);
+        return r;
+      }
+      tramo = elegido.t;
+      max = elegido.t.discountPct;
+      aplicado = max;
+      precioFinal = elegido.pf;
+    }
+  }
+
+  if (montoInicial > precioFinal + 0.005) {
+    r.errors.push('La cuota inicial no puede superar el valor final del terreno.');
+    return r;
+  }
+  if (precioFinal - montoInicial <= 0) {
+    r.errors.push('La cuota inicial cubre el total: use la modalidad al contado.');
+    return r;
+  }
+
+  r.descuentoMaximoPct = max;
+  r.descuentoAplicadoPct = aplicado;
+  r.precioFinal = precioFinal;
+  r.ahorro = round2(lista - precioFinal);
+  r.precioFinalBs = round2(precioFinal * tc);
+  r.inicialPct = pct;
+  r.inicialMonto = montoInicial;
+  r.inicialMontoBs = round2(montoInicial * tc);
+  r.saldoFinanciar = round2(precioFinal - montoInicial);
+  r.tramoMinPct = tramo?.minPct ?? null;
+  r.ok = true;
+  return r;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/financial/amortization.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * MOTOR FINANCIERO — preservado de Celina Quantum v3.0 sin cambios de parámetros ni de fórmulas.
+ *  · Tasa anual 0,121733 (mensual = anual / 12), cuota francesa.
+ *  · Seguro = saldo × (factor por plazo / saldo de referencia 34.278).
+ * Solo se separó de la interfaz y se añadieron guardas (NaN/Infinity/negativos) y redondeo a centavos
+ * en la SALIDA, para que pantalla, WhatsApp y documentos muestren exactamente la misma cifra.
+ */
+
+export const TASA_ANUAL = 0.121733;
+export const SALDO_REFERENCIA_SEGURO = 34278.0;
+export const SEGURO_BASE_POR_ANIO: Record<number, number> = {
+  1: 16.32, 2: 17.3, 3: 18.31, 4: 19.36, 5: 20.44, 6: 21.56, 7: 22.71,
+  8: 23.9, 9: 25.12, 10: 26.38, 11: 27.67, 12: 29.0, 13: 30.36, 14: 31.75
+};
+
+export const plazoValido = (anios: number): boolean =>
+  Number.isInteger(anios) && anios >= PLAZO_MIN_ANIOS && anios <= PLAZO_MAX_ANIOS;
+
+export function factorSeguro(anios: number): number {
+  const base = SEGURO_BASE_POR_ANIO[anios];
+  return base ? base / SALDO_REFERENCIA_SEGURO : (26.38 + (anios - 10) * 1.3) / SALDO_REFERENCIA_SEGURO;
+}
+
+export function pagoPuro(saldo: number, anios: number): number {
+  const meses = anios * 12;
+  const tasa = TASA_ANUAL / 12;
+  const p =
+    tasa === 0
+      ? saldo / meses
+      : (saldo * (tasa * Math.pow(1 + tasa, meses))) / (Math.pow(1 + tasa, meses) - 1);
+  return Number.isFinite(p) ? p : 0;
+}
+
+export interface CuotaMensual {
+  pagoPuro: number;
+  seguro: number;
+  /** Cuota mensual fija en USD, redondeada a centavos. */
+  cuota: number;
+}
+
+export function calcularCuotaMensual(saldo: number, anios: number): CuotaMensual {
+  if (!Number.isFinite(saldo) || saldo < 0 || !plazoValido(anios)) {
+    return { pagoPuro: 0, seguro: 0, cuota: 0 };
+  }
+  const pp = pagoPuro(saldo, anios);
+  const seg = saldo * factorSeguro(anios);
+  return { pagoPuro: round2(pp), seguro: round2(seg), cuota: round2(pp + seg) };
+}
+
+const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+export interface CuotaCronograma {
+  nro: number;
+  mesLabel: string;
+  cuotaUsd: number;
+}
+
+export function construirCronograma(cuota: number, anios: number, primerMes: string): CuotaCronograma[] {
+  if (!/^\d{4}-\d{2}$/.test(primerMes) || !plazoValido(anios)) return [];
+  const [y, m] = primerMes.split('-').map(Number);
+  const filas: CuotaCronograma[] = [];
+  for (let n = 1; n <= anios * 12; n++) {
+    const idx = m - 1 + (n - 1);
+    filas.push({ nro: n, mesLabel: `${MESES[idx % 12]} ${y + Math.floor(idx / 12)}`, cuotaUsd: cuota });
+  }
+  return filas;
+}
+
+export interface PlazoAlternativo {
+  anio: number;
+  cuotaUsd: number;
+  cuotaBs: number;
+  esActual: boolean;
+}
+
+export function compararPlazos(saldo: number, tc: number, anioActual: number): PlazoAlternativo[] {
+  const out: PlazoAlternativo[] = [];
+  for (let i = PLAZO_MAX_ANIOS; i >= PLAZO_MIN_ANIOS; i--) {
+    const c = calcularCuotaMensual(saldo, i).cuota;
+    out.push({ anio: i, cuotaUsd: c, cuotaBs: round2(c * tc), esActual: i === anioActual });
+  }
+  return out;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/quotation/buildQuotation.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * Construye UNA sola cotización (objeto inmutable) que alimenta pantalla, WhatsApp, copiado e impresión.
+ * Así las cuatro salidas muestran exactamente las mismas cifras.
+ */
+
+export interface QuotationInput {
+  cliente: string;
+  regional: string;
+  proyecto: string;
+  uv: string;
+  mzn: string;
+  lote: string;
+  superficie: number;
+  precioM2: number;
+  categoria: string;
+  estadoLote: string;
+  origenDatos: 'inventario' | 'manual';
+  operacionEspecial: boolean;
+  modalidad: Modalidad;
+  tc: number;
+  fechaCotizacion?: string;
+  primerMesPago: string;
+  anios: number;
+  modoInicial: ModoInicial;
+  inicialValor: number;
+  /** % de inicial parametrizado en el lote; solo se exige si el negocio lo confirma como obligatorio. */
+  inicialParametrizadoPct?: number;
+  diasLiquidacion: number;
+  descuentoManualPct: number | null;
+  ubicacionUrl?: string;
+  now?: number;
+}
+
+export interface Quotation {
+  id: string;
+  creadaEn: number;
+  fechaCotizacion: string;
+  input: QuotationInput;
+  precio: PriceResult;
+  /** Solo crédito. */
+  cuota: CuotaMensual | null;
+  cuotaBs: number;
+  plazo: number;
+  cronograma: CuotaCronograma[];
+  plazos: PlazoAlternativo[];
+  tc: number;
+  tcFechaAutorizacion: string;
+  tcModificadoManualmente: boolean;
+  advertencias: string[];
+}
+
+export type BuildResult =
+  | { ok: true; quotation: Quotation; errors: [] }
+  | { ok: false; quotation: null; errors: string[] };
+
+export function buildQuotation(inp: QuotationInput): BuildResult {
+  const errors: string[] = [];
+  const sup = Number(inp.superficie);
+  const pm2 = Number(inp.precioM2);
+  if (!Number.isFinite(sup) || !Number.isFinite(pm2) || sup <= 0 || pm2 <= 0) {
+    return { ok: false, quotation: null, errors: ['Ingresa superficie y precio mayores que cero.'] };
+  }
+  if (!Number.isFinite(inp.tc) || inp.tc <= 0) {
+    return { ok: false, quotation: null, errors: ['Confirma un tipo de cambio válido.'] };
+  }
+  if (inp.modalidad === 'credito') {
+    if (!plazoValido(inp.anios)) {
+      return {
+        ok: false,
+        quotation: null,
+        errors: [`Selecciona un plazo entre ${PLAZO_MIN_ANIOS} y ${PLAZO_MAX_ANIOS} años.`]
+      };
+    }
+    if (!/^\d{4}-\d{2}$/.test(inp.primerMesPago)) {
+      return { ok: false, quotation: null, errors: ['Revisa el primer mes de pago.'] };
+    }
+  }
+
+  const fecha = inp.fechaCotizacion ?? fechaBolivia();
+  const precio = calculateCommercialPrice({
+    proyecto: inp.proyecto,
+    precioLista: round2(sup * pm2),
+    modalidad: inp.modalidad,
+    tc: inp.tc,
+    fecha,
+    modoInicial: inp.modoInicial,
+    inicialValor: inp.inicialValor,
+    minInicialObligatorioPct: INICIAL_DEL_LOTE_ES_MINIMO_OBLIGATORIO ? inp.inicialParametrizadoPct : 0,
+    diasLiquidacion: inp.diasLiquidacion,
+    descuentoManualPct: inp.descuentoManualPct
+  });
+  if (!precio.ok) return { ok: false, quotation: null, errors: precio.errors };
+
+  const advertencias = [...precio.warnings];
+  if (inp.origenDatos === 'manual') {
+    advertencias.push('Datos del lote ingresados manualmente: no verificados contra el inventario.');
+  }
+  if (inp.operacionEspecial) {
+    advertencias.push(`OPERACIÓN ESPECIAL: el lote figura como "${inp.estadoLote || 'sin estado'}".`);
+  }
+  const tcManual = Math.abs(inp.tc - TIPO_DE_CAMBIO.valor) > 1e-9;
+  if (tcManual) advertencias.push(`TC modificado manualmente (autorizado: Bs ${TIPO_DE_CAMBIO.valor.toFixed(2)}).`);
+
+  let cuota: CuotaMensual | null = null;
+  let cronograma: CuotaCronograma[] = [];
+  let plazos: PlazoAlternativo[] = [];
+  if (inp.modalidad === 'credito') {
+    cuota = calcularCuotaMensual(precio.saldoFinanciar, inp.anios);
+    cronograma = construirCronograma(cuota.cuota, inp.anios, inp.primerMesPago);
+    plazos = compararPlazos(precio.saldoFinanciar, inp.tc, inp.anios);
+  }
+
+  const creadaEn = inp.now ?? Date.now();
+  const id = `COT-${fecha.replace(/-/g, '')}-${creadaEn.toString(36).slice(-5).toUpperCase()}`;
+
+  return {
+    ok: true,
+    errors,
+    quotation: {
+      id,
+      creadaEn,
+      fechaCotizacion: fecha,
+      input: inp,
+      precio,
+      cuota,
+      cuotaBs: cuota ? round2(cuota.cuota * inp.tc) : 0,
+      plazo: inp.modalidad === 'credito' ? inp.anios : 0,
+      cronograma,
+      plazos,
+      tc: inp.tc,
+      tcFechaAutorizacion: TIPO_DE_CAMBIO.fechaAutorizacion,
+      tcModificadoManualmente: tcManual,
+      advertencias
+    }
+  } as BuildResult;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// services/audit.ts
+// ══════════════════════════════════════════════════════════════════════
+/**
+ * Registro de eventos relevantes (login, operaciones especiales, cotizaciones).
+ * Siempre guarda un anillo local (localStorage, tolerante a fallos). Si VITE_AUDIT_ENDPOINT está
+ * definido, además envía cada evento por POST (best-effort, sin bloquear la UI).
+ * No registra contraseñas ni datos personales del cliente más allá del nombre ingresado en la cotización.
+ */
+export type AuditEvent =
+  | 'login_ok'
+  | 'login_fail'
+  | 'logout'
+  | 'cotizacion_generada'
+  | 'operacion_especial'
+  | 'tc_modificado'
+  | 'inventario_desactualizado';
+
+export interface AuditRecord {
+  ts: string;
+  evento: AuditEvent;
+  rol?: string;
+  detalle?: Record<string, string | number | boolean | null>;
+}
+
+const KEY = 'quantum.audit.v1';
+const MAX = 200;
+
+export function registrarAuditoria(evento: AuditEvent, rol?: string, detalle?: AuditRecord['detalle']) {
+  const rec: AuditRecord = { ts: new Date().toISOString(), evento, rol, detalle };
+  try {
+    const prev: AuditRecord[] = JSON.parse(localStorage.getItem(KEY) || '[]');
+    prev.push(rec);
+    localStorage.setItem(KEY, JSON.stringify(prev.slice(-MAX)));
+  } catch {
+    /* almacenamiento no disponible: se ignora */
+  }
+  const endpoint = ENV.VITE_AUDIT_ENDPOINT;
+  if (endpoint) {
+    try {
+      void fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(rec),
+        keepalive: true
+      }).catch(() => undefined);
     } catch {
-      showNotification('⚠️ No se pudo copiar. Usa el botón de WhatsApp.');
+      /* best-effort */
+    }
+  }
+}
+
+export function leerAuditoria(): AuditRecord[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/inventory/useInventory.ts
+// ══════════════════════════════════════════════════════════════════════
+export type EstadoInventario = 'inactivo' | 'cargando' | 'listo' | 'error';
+
+export function useInventory(canonico: string | null, preferida: 'api' | 'local', activo: boolean) {
+  const [snapshot, setSnapshot] = useState<InventorySnapshot | null>(null);
+  const [estado, setEstado] = useState<EstadoInventario>('inactivo');
+  const [degradado, setDegradado] = useState(false);
+  const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!activo || !canonico) {
+      setSnapshot(null);
+      setEstado('inactivo');
+      return;
+    }
+    const ac = new AbortController();
+    setEstado('cargando');
+    setError('');
+    setSnapshot(null);
+    cargarInventario(canonico, preferida, ac.signal, tick > 0)
+      .then((r) => {
+        if (ac.signal.aborted) return;
+        setSnapshot(r.snapshot);
+        setDegradado(r.degradado);
+        setError(r.error ?? '');
+        setEstado('listo');
+      })
+      .catch((e: Error) => {
+        if (ac.signal.aborted || e?.name === 'AbortError') return;
+        setError(e?.message || 'No se pudo cargar el inventario.');
+        setEstado('error');
+      });
+    return () => ac.abort();
+  }, [canonico, preferida, activo, tick]);
+
+  const recargar = useCallback(() => setTick((t) => t + 1), []);
+  return { snapshot, estado, degradado, error, recargar };
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// config/legacyCredentials.ts
+// ══════════════════════════════════════════════════════════════════════
+// ⚠️ SOLUCIÓN TRANSITORIA — NO ES SEGURIDAD REAL.
+// Reemplaza las contraseñas en texto plano de v3.0 por hashes PBKDF2-SHA256 (210.000 iteraciones, sal única).
+// Sigue siendo verificación en el navegador: cualquiera puede descargar el bundle e intentar fuerza bruta
+// offline contra estos hashes, y las claves son cortas. Por eso las credenciales de v3.0 deben considerarse
+// COMPROMETIDAS y rotarse al migrar a autenticación de servidor (ver docs/AUTH-MIGRACION.md).
+// Para regenerar: node scripts/hash-credential.mjs "<clave nueva>"
+export const LEGACY_CREDENTIALS: ReadonlyArray<{ role: 'asesor' | 'director'; hash: string }> = [
+  { role: 'asesor', hash: 'pbkdf2$sha256$210000$Ql3y9/e8TCz7aeQ6k4xjBA==$Hfo+2FQVoSnWH0GJoGX+HDDkT8PdgQzWnHeu7lARQPw=' },
+  { role: 'director', hash: 'pbkdf2$sha256$210000$GjuFN7R2UZUJ8TtONkOakw==$KvHnX3uvpjclCkS6RBB6FFra5fc9KGLqYPfnHCAmHk0=' }
+];
+
+// ══════════════════════════════════════════════════════════════════════
+// services/auth.ts
+// ══════════════════════════════════════════════════════════════════════
+export type Rol = 'asesor' | 'director';
+export interface LoginResultado {
+  ok: boolean;
+  rol?: Rol;
+  error?: string;
+}
+
+const enc = new TextEncoder();
+const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** Comparación en tiempo constante. */
+function iguales(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+}
+
+async function verificarHash(clave: string, almacenado: string): Promise<boolean> {
+  const [, algo, iter, sal, hash] = almacenado.split('$');
+  if (algo !== 'sha256') return false;
+  const key = await crypto.subtle.importKey('raw', enc.encode(clave), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: b64(sal), iterations: Number(iter) },
+    key,
+    256
+  );
+  return iguales(new Uint8Array(bits), b64(hash));
+}
+
+// Bloqueo temporal tras intentos fallidos (mitigación de interfaz; el control real debe estar en servidor).
+let fallos = 0;
+let bloqueadoHasta = 0;
+
+async function loginServidor(clave: string): Promise<LoginResultado> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: clave })
+  });
+  if (!res.ok) return { ok: false, error: res.status === 429 ? 'Demasiados intentos. Espera unos minutos.' : 'Acceso denegado.' };
+  const data = (await res.json()) as { rol?: string };
+  if (data.rol !== 'asesor' && data.rol !== 'director') return { ok: false, error: 'Respuesta de acceso inválida.' };
+  return { ok: true, rol: data.rol };
+}
+
+export async function iniciarSesion(clave: string): Promise<LoginResultado> {
+  const ahora = Date.now();
+  if (ahora < bloqueadoHasta) {
+    return { ok: false, error: `Espera ${Math.ceil((bloqueadoHasta - ahora) / 1000)} s para reintentar.` };
+  }
+  let r: LoginResultado = { ok: false, error: 'Acceso denegado.' };
+  try {
+    if (ENV.VITE_AUTH_MODE === 'server') {
+      r = await loginServidor(clave);
+    } else {
+      for (const c of LEGACY_CREDENTIALS) {
+        if (await verificarHash(clave, c.hash)) {
+          r = { ok: true, rol: c.role };
+          break;
+        }
+      }
+    }
+  } catch {
+    r = { ok: false, error: 'No se pudo validar el acceso. Revisa tu conexión.' };
+  }
+  if (r.ok) {
+    fallos = 0;
+    registrarAuditoria('login_ok', r.rol);
+  } else {
+    fallos += 1;
+    if (fallos >= 5) {
+      bloqueadoHasta = Date.now() + 30_000;
+      fallos = 0;
+    }
+    registrarAuditoria('login_fail');
+  }
+  return r;
+}
+
+export function cerrarSesion(rol?: Rol) {
+  registrarAuditoria('logout', rol);
+  if (ENV.VITE_AUTH_MODE === 'server') {
+    void fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/quotation/useCotizador.ts
+// ══════════════════════════════════════════════════════════════════════
+const sortAlphaNum = (a: string, b: string) =>
+  String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+
+/** % de inicial parametrizado del lote (misma lógica de v3.0). */
+function inicialParametrizado(l: LoteData) {
+  const precio = l.superficie * l.precio;
+  let monto = l.api_cuota_inicial || 0;
+  let pct = 0;
+  if (l.api_initial_tipo === '2' && l.api_initial_pct > 0) {
+    monto = Math.ceil((precio * l.api_initial_pct) / 100);
+    pct = l.api_initial_pct;
+  } else if (l.api_initial_tipo === '1' && l.api_initial_valor > 0) {
+    monto = Math.round(l.api_initial_valor);
+    pct = precio > 0 ? (monto / precio) * 100 : 0;
+  } else if (monto > 0 && precio > 0) {
+    pct = (monto / precio) * 100;
+  }
+  return { monto, pct };
+}
+
+export function useCotizador(rol: Rol | null) {
+  const esAdmin = rol === 'director';
+  const [regional, setRegionalState] = useState('MONTERO');
+  const [proyecto, setProyectoState] = useState('MUYURINA');
+  const [proyectoPersonalizado, setProyectoPersonalizado] = useState('');
+  const [usarApi, setUsarApi] = useState(true);
+  const [tcInput, setTcInput] = useState(String(TIPO_DE_CAMBIO.valor));
+  const [cliente, setCliente] = useState('');
+  const [modalidad, setModalidadState] = useState<Modalidad>('credito');
+  const [uv, setUv] = useState('');
+  const [mzn, setMzn] = useState('');
+  const [lote, setLote] = useState('');
+  const [superficie, setSuperficie] = useState('');
+  const [precio, setPrecio] = useState('');
+  const [categoria, setCategoria] = useState('');
+  const [modoManual, setModoManual] = useState(false);
+  const [modoInicial, setModoInicial] = useState<ModoInicial>('porcentaje');
+  const [inicialPct, setInicialPct] = useState('');
+  const [inicialMonto, setInicialMonto] = useState('');
+  const [inicialSugerida, setInicialSugerida] = useState(false);
+  const [inicialParamPct, setInicialParamPct] = useState(0);
+  const [anios, setAnios] = useState('');
+  const [primerMes, setPrimerMes] = useState(siguienteMes());
+  const [diasLiq, setDiasLiq] = useState(0);
+  const [descManual, setDescManual] = useState('');
+  const [opEspecialOk, setOpEspecialOk] = useState(false);
+  const [intentoCotizar, setIntentoCotizar] = useState(false);
+  const [quotation, setQuotation] = useState<{ key: string; q: Quotation } | null>(null);
+  const [errores, setErrores] = useState<string[]>([]);
+
+  // ───────── proyecto / inventario ─────────
+  const canon = useMemo(
+    () => (proyecto === 'OTRO' ? resolveProjectId(proyectoPersonalizado) : resolveProjectId(proyecto)),
+    [proyecto, proyectoPersonalizado]
+  );
+  const inv = useInventory(canon, usarApi ? 'api' : 'local', rol !== null);
+  const lotesProyecto = useMemo(() => inv.snapshot?.lotes ?? [], [inv.snapshot]);
+  const lotesVisibles = useMemo(
+    () => (esAdmin ? lotesProyecto : lotesProyecto.filter((l) => esCotizable(l.estado))),
+    [lotesProyecto, esAdmin]
+  );
+  const tieneInventario = lotesProyecto.length > 0;
+  const modoCatalogo = tieneInventario && !modoManual;
+  const puedeManual = esAdmin || !tieneInventario;
+  const desactualizado = inv.snapshot ? inventarioDesactualizado(inv.snapshot) : false;
+
+  const uvs = useMemo(() => [...new Set(lotesVisibles.map((l) => l.uv))].sort(sortAlphaNum), [lotesVisibles]);
+  const mzns = useMemo(
+    () => [...new Set(lotesVisibles.filter((l) => l.uv === uv).map((l) => l.mzn))].sort(sortAlphaNum),
+    [lotesVisibles, uv]
+  );
+  const lotes = useMemo(
+    () => lotesVisibles.filter((l) => l.uv === uv && l.mzn === mzn).map((l) => l.lote).sort(sortAlphaNum),
+    [lotesVisibles, uv, mzn]
+  );
+  const loteActual = useMemo(
+    () => lotesProyecto.find((l) => l.uv === uv && l.mzn === mzn && l.lote === lote) ?? null,
+    [lotesProyecto, uv, mzn, lote]
+  );
+  const estadoLote = loteActual?.estado ?? '';
+  const loteNoCotizable = !!loteActual && !esCotizable(loteActual.estado);
+  const operacionEspecial = loteNoCotizable && esAdmin;
+
+  // ───────── acciones ─────────
+  const limpiarLote = useCallback(() => {
+    setUv(''); setMzn(''); setLote(''); setSuperficie(''); setPrecio(''); setCategoria('');
+    setInicialPct(''); setInicialMonto(''); setInicialSugerida(false); setInicialParamPct(0);
+    setOpEspecialOk(false);
+  }, []);
+
+  const reiniciarPorProyecto = useCallback(() => {
+    limpiarLote();
+    setAnios('');
+    setDescManual('');
+    setModoManual(false);
+    setQuotation(null);
+    setErrores([]);
+    setIntentoCotizar(false);
+  }, [limpiarLote]);
+
+  const setRegional = (r: string) => {
+    setRegionalState(r);
+    const primero = PROYECTOS_POR_REGIONAL[r]?.[0];
+    if (primero) {
+      setProyectoState(primero);
+      setProyectoPersonalizado('');
+      reiniciarPorProyecto();
+    }
+  };
+  const setProyecto = (p: string) => {
+    setProyectoState(p);
+    setProyectoPersonalizado('');
+    reiniciarPorProyecto();
+  };
+  const setModalidad = (m: Modalidad) => {
+    setModalidadState(m);
+    setDescManual('');
+    setQuotation(null);
+  };
+
+  const seleccionarLote = useCallback((l: LoteData) => {
+    setUv(l.uv); setMzn(l.mzn); setLote(l.lote);
+    setSuperficie(String(l.superficie));
+    setPrecio(String(l.precio));
+    setCategoria(l.categoria || 'ESTÁNDAR');
+    setOpEspecialOk(false);
+    setDescManual('');
+    const ini = inicialParametrizado(l);
+    setInicialParamPct(ini.pct > 0 ? ini.pct : 0);
+    if (ini.monto > 0) {
+      setModoInicial('monto');
+      setInicialMonto(String(ini.monto));
+      setInicialPct('');
+      setInicialSugerida(true);
+    } else {
+      setModoInicial('porcentaje');
+      setInicialPct('');
+      setInicialMonto('');
+      setInicialSugerida(false);
+    }
+  }, []);
+
+  const alCambiarUv = (v: string) => { setUv(v); setMzn(''); setLote(''); setSuperficie(''); setPrecio(''); setCategoria(''); };
+  const alCambiarMzn = (v: string) => { setMzn(v); setLote(''); setSuperficie(''); setPrecio(''); setCategoria(''); };
+  const alCambiarLote = (v: string) => {
+    setLote(v);
+    if (modoCatalogo) {
+      const l = lotesVisibles.find((x) => x.uv === uv && x.mzn === mzn && x.lote === v);
+      if (l) seleccionarLote(l);
+    }
+  };
+
+  // Si el lote seleccionado desaparece del inventario visible (p. ej. cambió su estado), se limpia.
+  useEffect(() => {
+    if (modoCatalogo && lote && !loteActual) limpiarLote();
+  }, [modoCatalogo, lote, loteActual, limpiarLote]);
+
+  // ───────── entrada a la cotización ─────────
+  const tc = Number(tcInput);
+  const sup = Number(superficie) || 0;
+  const pm2 = Number(precio) || 0;
+  const aniosN = Number(anios) || 0;
+  const inicialValor = Number(modoInicial === 'porcentaje' ? inicialPct : inicialMonto);
+  const descManualN = descManual.trim() === '' ? null : Number(descManual);
+
+  const input: QuotationInput = {
+    cliente, regional,
+    proyecto: proyecto === 'OTRO' ? proyectoPersonalizado || 'PROYECTO ESPECIAL' : proyecto,
+    uv, mzn, lote, superficie: sup, precioM2: pm2, categoria,
+    estadoLote,
+    origenDatos: modoCatalogo && loteActual ? 'inventario' : 'manual',
+    operacionEspecial,
+    modalidad, tc,
+    primerMesPago: primerMes,
+    anios: aniosN,
+    modoInicial,
+    inicialValor: Number.isFinite(inicialValor) ? inicialValor : NaN,
+    inicialParametrizadoPct: INICIAL_DEL_LOTE_ES_MINIMO_OBLIGATORIO ? inicialParamPct : 0,
+    diasLiquidacion: diasLiq,
+    descuentoManualPct: descManualN !== null && Number.isFinite(descManualN) ? descManualN : descManualN === null ? null : NaN
+  };
+  const key = JSON.stringify([input, fechaBolivia()]);
+
+  /** Vista previa viva (no es la cotización oficial). */
+  const preview: PriceResult | null = useMemo(() => {
+    if (sup <= 0 || pm2 <= 0) return null;
+    const tieneInicial = modalidad === 'contado' || (modoInicial === 'porcentaje' ? inicialPct !== '' : inicialMonto !== '');
+    return calculateCommercialPrice({
+      proyecto: input.proyecto,
+      precioLista: sup * pm2,
+      modalidad,
+      tc,
+      modoInicial,
+      inicialValor: tieneInicial ? inicialValor : 2,
+      minInicialObligatorioPct: INICIAL_DEL_LOTE_ES_MINIMO_OBLIGATORIO ? inicialParamPct : 0,
+      diasLiquidacion: diasLiq,
+      descuentoManualPct: input.descuentoManualPct
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sup, pm2, modalidad, tc, modoInicial, inicialPct, inicialMonto, diasLiq, descManual, input.proyecto]);
+
+  const cotizar = useCallback((): { ok: boolean; mensaje?: string } => {
+    setIntentoCotizar(true);
+    const fallos: string[] = [];
+    if (modoCatalogo && !loteActual) fallos.push('Selecciona un lote del inventario.');
+    if (loteNoCotizable && !esAdmin) fallos.push(`El lote está ${estadoLote || 'sin estado'}: no se puede cotizar.`);
+    if (operacionEspecial && !opEspecialOk) fallos.push('Confirma la operación especial para cotizar un lote no disponible.');
+    if (!modoCatalogo && !esAdmin && tieneInventario) fallos.push('Con inventario disponible, la captura manual no está permitida.');
+    if (modalidad === 'credito' && !Number.isFinite(input.inicialValor)) fallos.push('Ingresa la cuota inicial.');
+    if (!lote.trim()) fallos.push('Indica el lote.');
+    if (fallos.length) {
+      setErrores(fallos);
+      return { ok: false, mensaje: fallos[0] };
+    }
+    const r = buildQuotation({ ...input, uv: uv.trim().toUpperCase(), mzn: mzn.trim().toUpperCase(), lote: lote.trim().toUpperCase() });
+    if (!r.ok) {
+      setErrores(r.errors);
+      return { ok: false, mensaje: r.errors[0] };
+    }
+    const q = r.quotation;
+    if (desactualizado) q.advertencias.push('El inventario está desactualizado: confirma la disponibilidad antes de comprometer la venta.');
+    setErrores([]);
+    setQuotation({ key, q });
+    registrarAuditoria('cotizacion_generada', rol ?? undefined, {
+      id: q.id, proyecto: q.input.proyecto, lote: `${uv}-${mzn}-${lote}`, modalidad,
+      total: q.precio.precioFinal, descuento: q.precio.descuentoAplicadoPct
+    });
+    if (operacionEspecial) registrarAuditoria('operacion_especial', rol ?? undefined, { id: q.id, estado: estadoLote });
+    if (q.tcModificadoManualmente) registrarAuditoria('tc_modificado', rol ?? undefined, { tc });
+    if (desactualizado) registrarAuditoria('inventario_desactualizado', rol ?? undefined, { proyecto: q.input.proyecto });
+    return { ok: true };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, key, modoCatalogo, loteActual, loteNoCotizable, esAdmin, estadoLote, operacionEspecial, opEspecialOk, tieneInventario, desactualizado, rol]);
+
+  const vigente = quotation && quotation.key === key ? quotation.q : null;
+
+  // Cualquier cambio de datos invalida la cotización mostrada (no se enseñan cifras viejas).
+  useEffect(() => {
+    setErrores([]);
+  }, [key]);
+
+  return {
+    esAdmin,
+    // selección
+    regional, setRegional, proyecto, setProyecto, proyectoPersonalizado, setProyectoPersonalizado,
+    usarApi, setUsarApi, canon,
+    // inventario
+    inv, lotesProyecto, lotesVisibles, tieneInventario, modoCatalogo, puedeManual, modoManual, setModoManual,
+    desactualizado, uvs, mzns, lotes, loteActual, estadoLote, loteNoCotizable, operacionEspecial,
+    opEspecialOk, setOpEspecialOk,
+    // formulario
+    tcInput, setTcInput, tc, cliente, setCliente, modalidad, setModalidad,
+    uv, mzn, lote, alCambiarUv, alCambiarMzn, alCambiarLote, setUv, setMzn, setLote,
+    superficie, setSuperficie, precio, setPrecio, categoria, setCategoria, seleccionarLote,
+    modoInicial, setModoInicial, inicialPct, setInicialPct, inicialMonto, setInicialMonto, inicialSugerida,
+    anios, setAnios, primerMes, setPrimerMes, diasLiq, setDiasLiq, descManual, setDescManual,
+    // resultado
+    preview, cotizar, quotation: vigente, errores, intentoCotizar
+  };
+}
+
+export type Cotizador = ReturnType<typeof useCotizador>;
+
+// ══════════════════════════════════════════════════════════════════════
+// features/search/searchLogic.ts
+// ══════════════════════════════════════════════════════════════════════
+export interface Candidato {
+  lote: LoteData;
+  /** Nombre del proyecto tal como figura en el selector (para volver a seleccionarlo). */
+  opcion: string;
+}
+
+export interface Filtros {
+  superficieMin: number | null;
+  superficieMax: number | null;
+  precioMin: number | null;
+  precioMax: number | null;
+  precioM2Max: number | null;
+  /** Inicial disponible del cliente (USD). Si hay valor, solo pasan lotes donde alcanza el mínimo del 2%. */
+  inicialDisponible: number | null;
+  cuotaMax: number | null;
+  anios: number;
+  categoria: string;
+  descuentoMin: number | null;
+}
+
+export type Orden = 'precio_asc' | 'precio_desc' | 'sup_asc' | 'sup_desc' | 'm2_asc' | 'cuota_asc' | 'desc_desc';
+
+export interface Resultado extends Candidato {
+  precioLista: number;
+  descuentoPct: number | null;
+  precioFinal: number | null;
+  inicialMonto: number | null;
+  cuota: number | null;
+}
+
+export const FILTROS_VACIOS: Filtros = {
+  superficieMin: null, superficieMax: null, precioMin: null, precioMax: null, precioM2Max: null,
+  inicialDisponible: null, cuotaMax: null, anios: 10, categoria: '', descuentoMin: null
+};
+
+const lt = (v: number | null, x: number) => v === null || x <= v;
+const gt = (v: number | null, x: number) => v === null || x >= v;
+
+/** Filtro y ordenamiento puramente comercial (sin rankings de rentabilidad). */
+export function buscarLotes(candidatos: Candidato[], f: Filtros, orden: Orden, tc: number): Resultado[] {
+  const cat = f.categoria.trim().toUpperCase();
+  const usaInicial = f.inicialDisponible !== null && f.inicialDisponible > 0;
+  const usaCuota = f.cuotaMax !== null && f.cuotaMax > 0 && plazoValido(f.anios);
+  const out: Resultado[] = [];
+
+  for (const c of candidatos) {
+    const l = c.lote;
+    const lista = l.superficie * l.precio;
+    if (!(l.superficie > 0) || !(l.precio > 0)) continue;
+    if (!gt(f.superficieMin, l.superficie) || !lt(f.superficieMax, l.superficie)) continue;
+    if (!gt(f.precioMin, lista) || !lt(f.precioMax, lista)) continue;
+    if (!lt(f.precioM2Max, l.precio)) continue;
+    if (cat && !l.categoria.toUpperCase().includes(cat)) continue;
+
+    let descuentoPct: number | null = null;
+    let precioFinal: number | null = null;
+    let inicialMonto: number | null = null;
+    let cuota: number | null = null;
+
+    if (usaInicial || usaCuota || f.descuentoMin !== null) {
+      if (usaInicial) {
+        const r = calculateCommercialPrice({
+          proyecto: l.proyecto, precioLista: lista, modalidad: 'credito', modoInicial: 'monto',
+          inicialValor: f.inicialDisponible as number, tc
+        });
+        if (!r.ok) continue; // la inicial disponible no alcanza el mínimo para ese lote
+        descuentoPct = r.descuentoAplicadoPct;
+        precioFinal = r.precioFinal;
+        inicialMonto = r.inicialMonto;
+        if (usaCuota) {
+          cuota = calcularCuotaMensual(r.saldoFinanciar, f.anios).cuota;
+          if (cuota > (f.cuotaMax as number)) continue;
+        }
+      } else {
+        // Sin inicial declarada no se puede fijar descuento ni cuota de forma honesta.
+        if (usaCuota || f.descuentoMin !== null) continue;
+      }
+      if (f.descuentoMin !== null && (descuentoPct ?? 0) < f.descuentoMin) continue;
+    }
+    out.push({ ...c, precioLista: lista, descuentoPct, precioFinal, inicialMonto, cuota });
+  }
+
+  const cmp: Record<Orden, (a: Resultado, b: Resultado) => number> = {
+    precio_asc: (a, b) => a.precioLista - b.precioLista,
+    precio_desc: (a, b) => b.precioLista - a.precioLista,
+    sup_asc: (a, b) => a.lote.superficie - b.lote.superficie,
+    sup_desc: (a, b) => b.lote.superficie - a.lote.superficie,
+    m2_asc: (a, b) => a.lote.precio - b.lote.precio,
+    cuota_asc: (a, b) => (a.cuota ?? Infinity) - (b.cuota ?? Infinity),
+    desc_desc: (a, b) => (b.descuentoPct ?? -1) - (a.descuentoPct ?? -1)
+  };
+  return out.sort((a, b) => cmp[orden](a, b) || a.lote.id.localeCompare(b.lote.id));
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/search/SearchPanel.tsx
+// ══════════════════════════════════════════════════════════════════════
+const num = (s: string): number | null => {
+  if (s.trim() === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+const LIMITE = 60;
+
+function SearchPanel({ c, onElegir }: { c: Cotizador; onElegir: (x: Candidato) => void }) {
+  const [alcance, setAlcance] = useState<'proyecto' | 'regional'>('proyecto');
+  const [txt, setTxt] = useState<Record<string, string>>({});
+  const [anios, setAnios] = useState(10);
+  const [categoria, setCategoria] = useState('');
+  const [orden, setOrden] = useState<Orden>('precio_asc');
+  const [cargando, setCargando] = useState(false);
+  const [avance, setAvance] = useState({ hechos: 0, total: 0, fallidos: [] as string[] });
+  const [regionales, setRegionales] = useState<Candidato[]>([]);
+  const [regionalCargada, setRegionalCargada] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setTxt((t) => ({ ...t, [k]: e.target.value }));
+
+  const filtros: Filtros = {
+    ...FILTROS_VACIOS,
+    superficieMin: num(txt.supMin ?? ''), superficieMax: num(txt.supMax ?? ''),
+    precioMin: num(txt.pMin ?? ''), precioMax: num(txt.pMax ?? ''), precioM2Max: num(txt.m2Max ?? ''),
+    inicialDisponible: num(txt.ini ?? ''), cuotaMax: num(txt.cuota ?? ''), anios, categoria,
+    descuentoMin: num(txt.dMin ?? '')
+  };
+
+  // Alcance "proyecto": se usa el inventario ya cargado (sin llamadas extra).
+  const delProyecto = useMemo<Candidato[]>(
+    () => c.lotesVisibles.map((lote) => ({ lote, opcion: c.proyecto })),
+    [c.lotesVisibles, c.proyecto]
+  );
+
+  const cargarRegional = useCallback(async () => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    const lista = PROYECTOS_POR_REGIONAL[c.regional] ?? [];
+    setCargando(true);
+    setRegionales([]);
+    setAvance({ hechos: 0, total: lista.length, fallidos: [] });
+    const acum: Candidato[] = [];
+    const fallidos: string[] = [];
+    for (let i = 0; i < lista.length; i++) {
+      if (ac.signal.aborted) return;
+      const opcion = lista[i];
+      const canon = resolveProjectId(opcion);
+      try {
+        if (!canon) throw new Error('proyecto no reconocido');
+        const r = await cargarInventario(canon, c.usarApi ? 'api' : 'local', ac.signal);
+        for (const lote of r.snapshot.lotes) {
+          if (c.esAdmin || esCotizable(lote.estado)) acum.push({ lote, opcion });
+        }
+      } catch (e) {
+        if (ac.signal.aborted || (e as Error)?.name === 'AbortError') return;
+        fallidos.push(opcion);
+      }
+      setAvance({ hechos: i + 1, total: lista.length, fallidos: [...fallidos] });
+    }
+    if (ac.signal.aborted) return;
+    setRegionales(acum);
+    setRegionalCargada(c.regional);
+    setCargando(false);
+  }, [c.regional, c.usarApi, c.esAdmin]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    // Cambiar de regional invalida la búsqueda regional anterior.
+    if (regionalCargada && regionalCargada !== c.regional) setRegionales([]);
+  }, [c.regional, regionalCargada]);
+
+  const base = alcance === 'proyecto' ? delProyecto : regionalCargada === c.regional ? regionales : [];
+  const resultados = useMemo(() => buscarLotes(base, filtros, orden, c.tc), // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, JSON.stringify(filtros), orden, c.tc]);
+
+  const campo = (k: string, label: string, ph: string, hint?: string) => (
+    <div>
+      <Label hint={hint}>{label}</Label>
+      <input type="number" inputMode="decimal" min="0" className={inputCls + ' num'} value={txt[k] ?? ''} onChange={set(k)} placeholder={ph} />
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <h3 className="flex items-center gap-2 text-base font-extrabold text-[#07162a]"><Search className="w-5 h-5 text-[#2f6bff]" /> Buscador comercial</h3>
+
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-200/70" role="tablist" aria-label="Alcance de búsqueda">
+        {(['proyecto', 'regional'] as const).map((a) => (
+          <button key={a} type="button" role="tab" aria-selected={alcance === a} onClick={() => setAlcance(a)}
+            className={`h-10 rounded-xl text-sm font-bold ${alcance === a ? 'bg-white text-[#07162a] shadow-sm' : 'text-slate-600'}`}>
+            {a === 'proyecto' ? 'Este proyecto' : `Toda ${c.regional}`}
+          </button>
+        ))}
+      </div>
+
+      {alcance === 'regional' && (
+        <div className="space-y-2">
+          <BotonSecundario type="button" onClick={cargarRegional} disabled={cargando} className="w-full h-11 text-sm">
+            {cargando ? <Loader2 className="w-4 h-4 animate-spin" /> : <SlidersHorizontal className="w-4 h-4" />}
+            {cargando ? `Cargando ${avance.hechos}/${avance.total}…` : regionalCargada === c.regional ? 'Actualizar inventario regional' : 'Cargar inventario de la regional'}
+          </BotonSecundario>
+          {avance.fallidos.length > 0 && (
+            <Aviso tono="warn">No se pudo leer: {avance.fallidos.join(', ')}. Los resultados no incluyen esos proyectos.</Aviso>
+          )}
+          {regionalCargada !== c.regional && !cargando && (
+            <p className="text-xs text-slate-500">Se cargan los proyectos uno a uno para no saturar la API.</p>
+          )}
+        </div>
+      )}
+
+      <Card className="p-3 grid grid-cols-2 gap-2">
+        {campo('supMin', 'Sup. mínima', '200', 'm²')}
+        {campo('supMax', 'Sup. máxima', '500', 'm²')}
+        {campo('pMin', 'Precio mínimo', '', 'US$')}
+        {campo('pMax', 'Precio máximo', '', 'US$')}
+        {campo('m2Max', 'Precio/m² máx.', '', 'US$')}
+        <div>
+          <Label>Categoría</Label>
+          <input className={inputCls} value={categoria} onChange={(e) => setCategoria(e.target.value)} placeholder="ESQ, PARQUE…" />
+        </div>
+        {campo('ini', 'Inicial disponible', '1000', 'US$')}
+        {campo('cuota', 'Cuota mensual máx.', '300', 'US$')}
+        <div>
+          <Label>Plazo para la cuota</Label>
+          <select className={selectCls} value={anios} onChange={(e) => setAnios(Number(e.target.value))} aria-label="Plazo">
+            {Array.from({ length: 14 }, (_, i) => i + 1).map((a) => <option key={a} value={a}>{a} {a === 1 ? 'año' : 'años'}</option>)}
+          </select>
+        </div>
+        {campo('dMin', 'Descuento mínimo', '10', '%')}
+      </Card>
+      <p className="text-[11px] text-slate-500 -mt-1">
+        Con “Inicial disponible” se calcula el descuento y la cuota de cada lote con las reglas vigentes. Sin inicial, esos filtros no se aplican.
+        El filtro por cercanía a anclas urbanas quedará disponible cuando se cargue el catálogo verificado.
+      </p>
+
+      <div>
+        <Label>Ordenar por</Label>
+        <select className={selectCls} value={orden} onChange={(e) => setOrden(e.target.value as Orden)} aria-label="Ordenar">
+          <option value="precio_asc">Precio: menor a mayor</option>
+          <option value="precio_desc">Precio: mayor a menor</option>
+          <option value="sup_desc">Superficie: mayor a menor</option>
+          <option value="sup_asc">Superficie: menor a mayor</option>
+          <option value="m2_asc">Precio por m²: menor a mayor</option>
+          <option value="cuota_asc">Cuota mensual: menor a mayor</option>
+          <option value="desc_desc">Descuento: mayor a menor</option>
+        </select>
+      </div>
+
+      <div className="text-xs font-bold text-slate-500">
+        {resultados.length} {resultados.length === 1 ? 'lote' : 'lotes'}{resultados.length > LIMITE ? ` · mostrando ${LIMITE}` : ''}
+      </div>
+      {base.length === 0 && !cargando && (
+        <Aviso tono="info">{alcance === 'regional' ? 'Carga el inventario de la regional para buscar.' : 'Este proyecto no tiene lotes disponibles para buscar.'}</Aviso>
+      )}
+      <ul className="space-y-2">
+        {resultados.slice(0, LIMITE).map((r) => (
+          <li key={r.lote.id}>
+            <button type="button" onClick={() => onElegir(r)} className="w-full text-left rounded-2xl bg-white border border-slate-200 p-3 active:scale-[0.99] transition-transform">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 truncate">{r.opcion}</div>
+                  <div className="font-extrabold text-[#07162a]">UV {r.lote.uv} · MZN {r.lote.mzn} · Lote {r.lote.lote}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="num font-extrabold text-[#07162a]">US$ {formatMoney(r.precioFinal ?? r.precioLista)}</div>
+                  {r.precioFinal !== null && <div className="num text-[11px] text-slate-400 line-through">{formatMoney(r.precioLista)}</div>}
+                </div>
+              </div>
+              <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600 num">
+                <span>{r.lote.superficie} m²</span>
+                <span>US$ {formatMoney(r.lote.precio)}/m²</span>
+                {r.descuentoPct !== null && <span className="text-emerald-700 font-bold">Desc. {formatPct(r.descuentoPct)}%</span>}
+                {r.cuota !== null && <span className="font-bold text-[#07162a]">Cuota US$ {formatMoney(r.cuota)}</span>}
+              </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// components/BottomSheet.tsx
+// ══════════════════════════════════════════════════════════════════════
+export type Snap = 'peek' | 'half' | 'full';
+const ALTURAS: Record<Snap, number> = { peek: 0.16, half: 0.55, full: 0.92 };
+const ORDEN: Snap[] = ['peek', 'half', 'full'];
+
+interface Props_BottomSheet {
+  snap: Snap;
+  onSnap: (s: Snap) => void;
+  children: React.ReactNode;
+  /** Barra fija (pestañas) bajo el asa. */
+  barra?: React.ReactNode;
+}
+
+/**
+ * Hoja inferior arrastrable con 3 posiciones. El arrastre se controla por pointer events sobre el asa
+ * (touch-action: none solo ahí); el contenido conserva su scroll nativo con overscroll contenido.
+ */
+function BottomSheet({ snap, onSnap, children, barra }: Props_BottomSheet) {
+  const [alto, setAlto] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 800));
+  const [arrastre, setArrastre] = useState<number | null>(null);
+  const inicio = useRef<{ y: number; h: number; t: number } | null>(null);
+
+  useEffect(() => {
+    const on = () => setAlto(window.innerHeight);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+
+  const hSnap = (s: Snap) => Math.round(alto * ALTURAS[s]);
+  const hActual = arrastre ?? hSnap(snap);
+
+  const onDown = (e: React.PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    inicio.current = { y: e.clientY, h: hSnap(snap), t: performance.now() };
+    setArrastre(hSnap(snap));
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (!inicio.current) return;
+    const h = inicio.current.h + (inicio.current.y - e.clientY);
+    setArrastre(Math.max(hSnap('peek') - 24, Math.min(hSnap('full'), h)));
+  };
+  const terminar = useCallback(
+    (e: React.PointerEvent) => {
+      const i = inicio.current;
+      if (!i) return;
+      inicio.current = null;
+      const dy = i.y - e.clientY;
+      const dt = Math.max(1, performance.now() - i.t);
+      const v = dy / dt; // px/ms, positivo = hacia arriba
+      const proyectado = i.h + dy + v * 180;
+      let mejor: Snap = 'peek';
+      let dmin = Infinity;
+      for (const s of ORDEN) {
+        const d = Math.abs(hSnap(s) - proyectado);
+        if (d < dmin) { dmin = d; mejor = s; }
+      }
+      // un toque (sin desplazamiento) alterna peek ↔ half
+      if (Math.abs(dy) < 6) mejor = snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half';
+      setArrastre(null);
+      onSnap(mejor);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [snap, alto, onSnap]
+  );
+
+  return (
+    <section
+      aria-label="Panel comercial"
+      className="absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-3xl bg-slate-50 shadow-[0_-8px_30px_rgba(2,8,23,0.35)]"
+      style={{
+        height: hActual,
+        transition: arrastre === null ? 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+      }}
+    >
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Arrastra para ampliar o reducir el panel"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={terminar}
+        onPointerCancel={terminar}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') onSnap(snap === 'peek' ? 'half' : 'full');
+          if (e.key === 'ArrowDown') onSnap(snap === 'full' ? 'half' : 'peek');
+        }}
+        className="shrink-0 pt-2 pb-1 flex justify-center cursor-grab active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
+      >
+        <span className="h-1.5 w-11 rounded-full bg-slate-300" />
+      </div>
+      {barra && <div className="shrink-0 px-3 pb-2">{barra}</div>}
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">{children}</div>
+    </section>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// components/Header.tsx
+// ══════════════════════════════════════════════════════════════════════
+interface Props_Header {
+  rol: Rol;
+  tcInput: string;
+  onTc: (v: string) => void;
+  onSalir: () => void;
+  selector?: React.ReactNode;
+}
+
+function Header({ rol, tcInput, onTc, onSalir, selector }: Props_Header) {
+  const [editando, setEditando] = useState(false);
+  const antiguedad = diasEntre(TIPO_DE_CAMBIO.fechaAutorizacion, fechaBolivia());
+  const vencido = antiguedad >= TIPO_DE_CAMBIO.diasAntesDeAdvertir;
+  const modificado = Math.abs(Number(tcInput) - TIPO_DE_CAMBIO.valor) > 1e-9;
+
+  return (
+    <header className="relative z-30 bg-[#07162a] border-b border-[#1c3a63] safe-t">
+      <div className="flex items-center gap-3 px-3 sm:px-4 h-14">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <span className="text-lg font-extrabold tracking-tight text-white truncate">
+            Celina <span className="text-[#22d3ee]">Quantum</span>
+          </span>
+          <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">4.0 Intelligence</span>
+        </div>
+
+        <div className="hidden lg:flex flex-1 items-center justify-center">{selector}</div>
+        <div className="flex-1 lg:hidden" />
+
+        {rol === 'director' && (
+          <span className="hidden sm:flex items-center gap-1.5 rounded-full border border-[#22d3ee]/40 bg-[#22d3ee]/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#22d3ee]">
+            <Eye className="w-3.5 h-3.5" /> Director
+          </span>
+        )}
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setEditando((v) => !v)}
+            aria-expanded={editando}
+            aria-label="Tipo de cambio"
+            className={`h-10 rounded-xl border px-3 flex items-center gap-2 text-sm ${
+              modificado || vencido ? 'border-amber-400/70 bg-amber-400/10 text-amber-200' : 'border-[#1c3a63] bg-[#0b2140] text-white'
+            }`}
+          >
+            {(modificado || vencido) && <AlertCircle className="w-4 h-4" aria-hidden />}
+            <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider text-slate-400">TC</span>
+            <span className="num font-extrabold">Bs {Number(tcInput || 0).toFixed(2)}</span>
+          </button>
+          {editando && (
+            <div className="absolute right-0 top-12 w-72 rounded-2xl border border-[#1c3a63] bg-[#07162a] p-4 shadow-2xl text-sm text-slate-200 z-40">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Tipo de cambio comercial</div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-400">Bs</span>
+                <input
+                  type="number" inputMode="decimal" min="0.01" step="0.01"
+                  aria-label="Tipo de cambio en bolivianos por dólar"
+                  value={tcInput}
+                  onChange={(e) => onTc(e.target.value)}
+                  className="h-11 w-full rounded-xl bg-[#050d18] border border-[#1c3a63] px-3 text-white num text-lg font-bold outline-none focus:border-[#2f6bff]"
+                />
+                <button type="button" aria-label="Restablecer TC autorizado" title="Restablecer"
+                  onClick={() => onTc(String(TIPO_DE_CAMBIO.valor))}
+                  className="h-11 w-11 shrink-0 rounded-xl border border-[#1c3a63] flex items-center justify-center text-slate-300">
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+                TC autorizado: <b className="text-slate-200">Bs {TIPO_DE_CAMBIO.valor.toFixed(2)}</b> el {fechaLegible(TIPO_DE_CAMBIO.fechaAutorizacion)}.
+              </p>
+              {modificado && <p className="mt-2 text-xs text-amber-300">TC modificado manualmente: la cotización lo indicará.</p>}
+              {vencido && (
+                <p className="mt-2 text-xs text-amber-300">
+                  El TC autorizado tiene {antiguedad} días. Confirma si sigue vigente y actualiza <code>src/config/commercial.ts</code>.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <button type="button" onClick={onSalir} aria-label="Salir"
+          className="h-10 w-10 rounded-xl border border-[#1c3a63] text-slate-300 flex items-center justify-center hover:text-rose-300">
+          <LogOut className="w-4 h-4" />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// components/Toast.tsx
+// ══════════════════════════════════════════════════════════════════════
+function Toast({ mensaje, onCerrar }: { mensaje: string; onCerrar: () => void }) {
+  useEffect(() => {
+    if (!mensaje) return;
+    const t = setTimeout(onCerrar, 4200);
+    return () => clearTimeout(t);
+  }, [mensaje, onCerrar]);
+  if (!mensaje) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed left-1/2 top-16 z-[150] w-[min(92vw,26rem)] -translate-x-1/2 rounded-xl bg-[#07162a] px-4 py-3 text-center text-sm font-semibold text-white shadow-xl border border-[#1c3a63]"
+    >
+      {mensaje}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/auth/LoginScreen.tsx
+// ══════════════════════════════════════════════════════════════════════
+function LoginScreen({ onLogin }: { onLogin: (rol: Rol) => void }) {
+  const [clave, setClave] = useState('');
+  const [error, setError] = useState('');
+  const [cargando, setCargando] = useState(false);
+
+  const enviar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cargando || !clave) return;
+    setCargando(true);
+    setError('');
+    const r = await iniciarSesion(clave);
+    setCargando(false);
+    if (r.ok && r.rol) {
+      setClave('');
+      onLogin(r.rol);
+    } else {
+      setError(r.error || 'Acceso denegado. Intenta de nuevo.');
     }
   };
 
   return (
-    <div className="quantum-command min-h-screen bg-[#06090f] relative font-['Plus_Jakarta_Sans'] text-slate-300 overflow-x-hidden selection:bg-sky-500/30 selection:text-sky-200 pb-20 w-full max-w-[100vw]">
-      <style>{`
-        .quantum-command { background: #06090f !important; color-scheme: dark; }
-        .quantum-command .glass-panel { background: linear-gradient(145deg,#111c29,#080e16) !important; border-color:#253648 !important; box-shadow:0 18px 50px #0005 !important; }
-        .quantum-command input,.quantum-command select { border-radius:8px; }
-        .quantum-command input:focus-visible,.quantum-command select:focus-visible,.quantum-command button:focus-visible { outline:2px solid #38bdf8; outline-offset:3px; }
-        .quantum-command .quantum-grid { background-image:linear-gradient(#1e3a501f 1px,transparent 1px),linear-gradient(90deg,#1e3a501f 1px,transparent 1px);background-size:64px 64px;mask-image:linear-gradient(#000,transparent 75%); }
-        .quantum-hero { position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:30px 34px;margin-bottom:24px;border:1px solid #253b50;border-left:3px solid #22d3ee;border-radius:12px;background:linear-gradient(110deg,#0d1825 0%,#09111b 65%,#0a1c2b 100%); }
-        .quantum-hero:after { content:'';position:absolute;right:0;top:0;height:2px;width:40%;background:linear-gradient(90deg,transparent,#38bdf8); }
-        .quantum-hero-content { position:relative;z-index:1; }
-        .quantum-eyebrow { display:flex;align-items:center;gap:9px;font-size:9px;letter-spacing:2px;font-weight:800;color:#8ca9bf; }
-        .quantum-eyebrow>span { width:6px;height:6px;background:#22d3ee;box-shadow:0 0 12px #22d3ee88; }
-        .quantum-hero h1 { margin:18px 0 12px;line-height:.95;letter-spacing:-2px; }
-        .quantum-hero h1>span { display:block;font-size:17px;letter-spacing:8px;font-weight:600;color:#94aabd;margin-bottom:10px; }
-        .quantum-hero h1>strong { display:block;font-size:clamp(36px,5.5vw,70px);font-weight:900;color:#f2f7fc; }
-        .quantum-dot { color:#22d3ee; }
-        .quantum-hero p { margin:16px 0 22px;color:#8ea5b9;font-size:14px;line-height:1.65; }
-        .quantum-modules { display:flex;flex-wrap:wrap;gap:18px; }
-        .quantum-modules>span { display:flex;gap:7px;align-items:center;color:#7dd3fc;font-size:9px;font-weight:800;letter-spacing:1.2px; }
-        .quantum-orbit { width:310px;flex-shrink:0;opacity:.9; }
-        .quantum-orbit svg { width:100%;height:auto; }
-        .quantum-footer { margin-top:42px;padding:22px 0;border-top:1px solid #203042;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;font-size:10px;letter-spacing:1px;color:#698296; }
-        .quantum-footer strong { color:#adbfce; }
-        @media(max-width:640px) { .quantum-hero {padding:25px 20px;min-height:255px;} .quantum-orbit {position:absolute;right:-100px;width:280px;opacity:.2;} .quantum-eyebrow {font-size:8px;letter-spacing:1px;} .quantum-hero h1>strong {font-size:42px;} .quantum-modules {gap:12px;} }
-        @media(prefers-reduced-motion:reduce) { .quantum-command * {animation:none !important;transition:none !important;scroll-behavior:auto !important;} }
-      `}</style>
-
-      {!isAuthenticated && (
-        <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center p-4 bg-[#06090f]/80 backdrop-blur-xl animate-in fade-in duration-500">
-          <div className="bg-[#0f172a]/90 backdrop-blur-3xl border border-sky-500/20 p-8 sm:p-12 rounded-2xl w-full max-w-md relative shadow-[0_24px_80px_rgba(0,0,0,0.4)] flex flex-col items-center text-center overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-sky-500 to-cyan-500"></div>
-            <div className="w-20 h-20 bg-gradient-to-br from-sky-500 to-cyan-500 rounded-xl flex items-center justify-center mb-8 shadow-[0_0_40px_rgba(14,165,233,0.5)] relative">
-              <div className="absolute inset-0 bg-sky-400/30 rounded-full blur-xl"></div>
-              <Lock className="w-10 h-10 text-[#06090f] relative z-10" />
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-2">
-              Celina <span className="text-transparent bg-clip-text bg-gradient-to-r from-white to-sky-400">Quantum</span>
-            </h1>
-            <p className="text-sky-400 text-xs uppercase tracking-[0.2em] font-black mb-8 border border-sky-500/30 bg-sky-950/40 px-4 py-1.5 rounded-full">
-              Asesores · Campaña Diciembre 2026
-            </p>
-            <form onSubmit={handleLogin} className="w-full space-y-6 relative z-10">
-              <div className="relative">
-                <input 
-                  type="password" 
-                  value={passwordInput} 
-                  onChange={(e) => setPasswordInput(e.target.value)} 
-                  placeholder="Tu clave de acceso" 
-                  className={`w-full bg-[#0b111b] border ${loginError ? 'border-rose-500/50' : 'border-slate-700 focus:border-sky-500'} text-white text-center text-lg tracking-widest p-4 rounded-2xl outline-none transition-all shadow-inner`} 
-                />
-                {loginError && (
-                  <div className="absolute -bottom-6 left-0 right-0 text-rose-400 text-xs font-bold">
-                    Acceso denegado. Intenta de nuevo.
-                  </div>
-                )}
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 text-[#06090f] font-black py-4 rounded-2xl transition-all flex items-center justify-center gap-2 uppercase tracking-widest text-sm"
-              >
-                <Unlock className="w-5 h-5" /> Ingresar a mi espacio
-              </button>
-            </form>
-            <div className="mt-12 pt-6 border-t border-slate-800/50 w-full relative z-10">
-              <div className="text-slate-500 text-[9px] uppercase tracking-widest font-black">Desarrollado y Creado por</div>
-              <div className="text-slate-300 font-bold tracking-widest mt-1">OSCAR SARAVIA ®</div>
-            </div>
-          </div>
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-[#050d18] safe-t safe-b overflow-y-auto">
+      <div className="w-full max-w-sm rounded-3xl border border-[#1c3a63] bg-[#07162a] p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-6 w-16 h-16 rounded-2xl bg-[#2f6bff] flex items-center justify-center">
+          <Lock className="w-8 h-8 text-white" aria-hidden />
         </div>
-      )}
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] bg-sky-950/90 text-sky-50 px-6 py-3 rounded-full shadow-lg flex items-center gap-3 font-bold text-sm tracking-wide border border-sky-500/50 backdrop-blur-md w-max max-w-[90vw]">
-          {toast.includes('⚠️') ? (
-            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-5 h-5 text-sky-400 shrink-0" />
-          )}
-          <span className="truncate">{toast}</span>
+        <h1 className="text-3xl font-extrabold text-white tracking-tight">
+          Celina <span className="text-[#22d3ee]">Quantum</span>
+        </h1>
+        <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-400">4.0 · Intelligence Edition</p>
+        <form onSubmit={enviar} className="mt-8 space-y-3 text-left">
+          <label htmlFor="clave" className="sr-only">Clave de acceso</label>
+          <input
+            id="clave"
+            type="password"
+            autoComplete="current-password"
+            value={clave}
+            onChange={(e) => setClave(e.target.value)}
+            placeholder="Tu clave de acceso"
+            className={`w-full h-14 rounded-xl bg-[#050d18] border text-center text-lg tracking-widest text-white outline-none ${error ? 'border-rose-500' : 'border-[#1c3a63] focus:border-[#2f6bff]'}`}
+          />
+          <div className="min-h-5 text-center text-sm font-semibold text-rose-400" role="alert">{error}</div>
+          <button
+            type="submit"
+            disabled={cargando || !clave}
+            className="w-full h-14 rounded-xl bg-[#2f6bff] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {cargando ? <Loader2 className="w-5 h-5 animate-spin" /> : <Unlock className="w-5 h-5" />}
+            Ingresar
+          </button>
+        </form>
+        <div className="mt-8 pt-5 border-t border-[#1c3a63] text-[10px] uppercase tracking-widest text-slate-500">
+          Desarrollado por <span className="font-bold text-slate-300">OSCAR SARAVIA ®</span>
         </div>
-      )}
-
-      <div className="quantum-grid fixed inset-0 pointer-events-none no-print" aria-hidden="true" />
-
-      <div className={`max-w-[1280px] mx-auto py-8 px-4 sm:px-6 lg:px-12 xl:pl-24 relative z-10 w-full min-w-0 transition-opacity duration-700 ${!isAuthenticated ? 'opacity-0 pointer-events-none select-none' : 'opacity-100'}`}>
-        
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-6 no-print w-full min-w-0">
-          <div className="flex flex-wrap gap-3 w-full sm:w-auto justify-center sm:justify-start">
-            <button
-              type="button"
-              onClick={() => setIsAuthenticated(false)}
-              className="bg-slate-900/50 hover:bg-rose-950/80 border border-slate-800 hover:border-rose-500/50 text-slate-400 hover:text-rose-400 transition-colors p-2.5 rounded-xl flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest shrink-0"
-            >
-              <Lock className="w-4 h-4" /> Salir
-            </button>
-            {isAdmin && (
-              <div className="bg-cyan-500/10 border border-cyan-500/50 text-cyan-400 px-4 py-2 rounded-xl flex items-center gap-2 text-[10px] font-black uppercase tracking-widest">
-                <Eye className="w-4 h-4" /> MODO DIRECTOR
-              </div>
-            )}
-          </div>
-          <div className="bg-[#090e17]/80 backdrop-blur-md border border-sky-500/30 p-2.5 sm:p-3 rounded-2xl flex items-center justify-between sm:justify-end gap-3 sm:gap-4 w-full sm:w-auto">
-            <div className="flex items-center gap-2">
-              <div className="bg-sky-500/20 p-2 rounded-xl border border-sky-500/30 shrink-0">
-                <Activity className="w-5 h-5 text-sky-400" />
-              </div>
-              <div>
-                <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-tight">TC de la cotización</div>
-                <div className="text-xs font-bold text-white flex items-center gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"></div> Ingreso manual
-                </div>
-              </div>
-            </div>
-            <div className="relative shrink-0 flex-1 sm:flex-none">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sky-500 font-bold text-sm">Bs.</span>
-              <input 
-                aria-label="Tipo de cambio de hoy en bolivianos por dólar"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={tcFlexible || ''}
-                onChange={(e) => setTcFlexible(Number(e.target.value))} 
-                className="bg-[#080d15] border border-slate-700/80 text-sky-400 font-black text-lg rounded-xl pl-10 pr-3 py-2 w-full sm:w-28 text-center outline-none focus:border-sky-500 transition-all shadow-inner" 
-              />
-            </div>
-          </div>
-        </div>
-
-        <header className="quantum-hero no-print">
-          <div className="quantum-hero-content">
-            <div className="quantum-eyebrow"><span /> PLATAFORMA COMERCIAL / ASESORES</div>
-            <h1><span>CELINA</span><strong>QUANTUM<span className="quantum-dot">.</span></strong></h1>
-            <p>Motor predictivo y espacial.<br className="sm:hidden" /> Campaña Oficial de Descuentos · Diciembre 2026.</p>
-            <div className="quantum-modules">
-              <span><MapPin size={14} /> EXPLORA</span>
-              <span><Calculator size={14} /> COTIZA</span>
-              <span><Send size={14} /> CONVIERTE</span>
-            </div>
-          </div>
-          <div className="quantum-orbit" aria-hidden="true">
-            <svg viewBox="0 0 340 260" fill="none">
-              <defs>
-                <linearGradient id="quantum-orbit-light" x1="70" y1="30" x2="290" y2="230" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#22d3ee" />
-                  <stop offset="1" stopColor="#2563eb" />
-                </linearGradient>
-              </defs>
-              <circle cx="176" cy="128" r="97" stroke="#1e3449" strokeWidth="1" />
-              <circle cx="176" cy="128" r="78" stroke="#1e3449" strokeDasharray="2 9" />
-              <ellipse cx="176" cy="128" rx="140" ry="39" stroke="url(#quantum-orbit-light)" transform="rotate(-31 176 128)" />
-              <ellipse cx="176" cy="128" rx="118" ry="50" stroke="#1675ac" transform="rotate(42 176 128)" />
-              <path d="M176 56 237 92v72l-61 36-61-36V92l61-36Z" fill="#0b2032" stroke="url(#quantum-orbit-light)" strokeWidth="2" />
-              <path d="m115 92 61 36 61-36M176 128v72M145 74l62 36v72M206 74l-61 36v72M115 128l61 36 61-36" stroke="#2682b5" />
-              <circle cx="290" cy="64" r="5" fill="#67e8f9" />
-              <circle cx="61" cy="181" r="3" fill="#3b82f6" />
-              <path d="M24 43h26m-13-13v26M283 218h26m-13-13v26" stroke="#3b6c8d" />
-              <text x="115" y="241" fill="#5f8fab" fontSize="9" letterSpacing="4">QUANTUM / NOV 2026</text>
-            </svg>
-          </div>
-        </header>
-
-        <div className="mb-6 rounded-2xl border border-sky-500/25 bg-slate-900/70 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
-          <div>
-            <p className="text-sky-300 font-bold text-sm flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-cyan-400" /> Campaña Descuentos de Celina · Diciembre 2026
-            </p>
-            <p className="text-slate-400 text-xs mt-1">
-              Contado: 22% (al contado), 18% (5 días), 12% (30 días) · Plazos: Descuento por tramo ($250 a $1.800) + Bono Anexo III
-            </p>
-          </div>
-          <label className="text-xs text-slate-300">
-            Fecha del TC
-            <input
-              aria-label="Fecha del tipo de cambio"
-              type="date"
-              value={fechaTC}
-              onChange={e => setFechaTC(e.target.value)}
-              className="ml-2 bg-slate-950 border border-slate-600 rounded-lg p-2 text-white"
-            />
-          </label>
-        </div>
-
-        <div className="w-full mb-8 sm:mb-12 no-print relative z-20">
-          <MapaEspacial proyectoActivo={proyecto} />
-        </div>
-
-        <div ref={formRef} className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-start w-full min-w-0">
-          
-          <div className="lg:col-span-5 glass-panel rounded-2xl overflow-hidden transition-all duration-500 flex flex-col no-print min-w-0 border border-slate-700/50">
-            <div className="bg-[#0d1420]/90 backdrop-blur-xl p-5 sm:p-6 flex items-center justify-between gap-3 relative overflow-hidden border-b border-slate-800 flex-wrap">
-              <div className="flex items-center gap-3 relative z-10">
-                <div className="bg-sky-500/10 p-2.5 rounded-xl border border-sky-500/30">
-                  <FileText className="w-5 h-5 text-sky-400" />
-                </div>
-                <h2 className="text-lg sm:text-xl font-bold tracking-wide text-white">Prepara tu propuesta</h2>
-              </div>
-              
-              <div className="relative z-10 flex items-center gap-2 bg-slate-950 p-1.5 rounded-full border border-slate-700 shadow-inner">
-                <button 
-                  type="button"
-                  onClick={() => setUsarAPI(false)} 
-                  className={`px-3 py-1.5 rounded-full text-[9px] font-bold uppercase transition-all duration-300 flex items-center gap-1 ${!usarAPI ? 'bg-slate-700 text-white shadow-md' : 'text-slate-500 hover:text-slate-300'}`}
-                >
-                  <Database className="w-3 h-3" /> JSON Local
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => setUsarAPI(true)} 
-                  className={`px-3 py-1.5 rounded-full text-[9px] font-bold uppercase transition-all duration-300 flex items-center gap-1 ${usarAPI ? 'bg-cyan-600 text-white' : 'text-slate-500 hover:text-cyan-400'}`}
-                >
-                  <Server className="w-3 h-3" /> API Viva
-                </button>
-              </div>
-            </div>
-            
-            <div className="p-5 sm:p-8 flex-1 bg-[#090e17]/60 backdrop-blur-md">
-              <form onSubmit={handleProcesar} className="space-y-5 sm:space-y-6">
-                <div className="flex bg-[#080d15] p-1.5 rounded-2xl border border-slate-800 shadow-inner mb-4 relative overflow-hidden">
-                  <button 
-                    type="button" 
-                    onClick={() => setTipoCotizacion('credito')} 
-                    className={`flex-1 py-3 text-xs sm:text-sm font-black uppercase tracking-widest rounded-xl transition-all duration-300 flex items-center justify-center gap-2 relative z-10 ${tipoCotizacion === 'credito' ? 'bg-gradient-to-br from-cyan-500 to-blue-600 text-slate-950' : 'text-slate-500 hover:text-cyan-400'}`}
-                  >
-                    <CreditCard className="w-4 h-4" /> Venta a Plazos
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={() => setTipoCotizacion('contado')} 
-                    className={`flex-1 py-3 text-xs sm:text-[11px] font-black uppercase tracking-widest rounded-xl transition-all duration-300 flex items-center justify-center gap-2 relative z-10 ${tipoCotizacion === 'contado' ? 'bg-gradient-to-br from-sky-400 to-blue-500 text-slate-950' : 'text-slate-500 hover:text-sky-400'}`}
-                  >
-                    <Wallet className="w-4 h-4 shrink-0" /> Contado / Liquidación
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <User className="w-3.5 h-3.5 text-cyan-400" /> Nombre del Cliente (Opcional para WhatsApp)
-                  </label>
-                  <input 
-                    type="text"
-                    value={nombreCliente}
-                    onChange={(e) => setNombreCliente(e.target.value)}
-                    placeholder="Ej. Juan Pérez (o dejar vacío)"
-                    className="w-full bg-[#0b111b]/60 border border-slate-700 text-white rounded-xl p-3 text-xs sm:text-sm font-semibold placeholder-slate-600 outline-none focus:border-cyan-500"
-                  />
-                </div>
-
-                <div className="space-y-2.5">
-                  <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <MapIcon className="w-4 h-4 shrink-0 text-cyan-500" /> Regional
-                  </label>
-                  <div className="relative">
-                    <select 
-                      value={regional} 
-                      onChange={e => setRegional(e.target.value)} 
-                      className="w-full bg-[#0b111b]/50 border border-slate-700 text-white rounded-2xl p-3.5 sm:p-4 transition-all font-bold text-base sm:text-lg cursor-pointer appearance-none focus:border-cyan-500"
-                    >
-                      {Object.keys(PROYECTOS_POR_REGIONAL).map(reg => (
-                        <option key={reg} value={reg}>{reg}</option>
-                      ))}
-                    </select>
-                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-cyan-500">
-                      <ChevronDown className="w-5 h-5" />
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="space-y-2.5 relative">
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                      <Building2 className="w-4 h-4 shrink-0 text-cyan-500" /> Proyecto
-                    </label>
-                    {cargandoBD ? (
-                      <span className="text-[9px] sm:text-[10px] font-bold text-cyan-400 flex items-center gap-1.5 border border-cyan-500/30 px-3 py-1.5 rounded-full bg-cyan-500/10 shrink-0">
-                        <Loader2 className="w-3 h-3 animate-spin" /> Sincronizando...
-                      </span>
-                    ) : tieneBD ? (
-                      <button 
-                        type="button" 
-                        onClick={() => setUsarBD(!usarBD)} 
-                        className={`text-[9px] sm:text-[10px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all shrink-0 shadow-sm ${usarBD ? 'bg-cyan-900/50 text-cyan-300 border border-cyan-500/40' : 'bg-slate-800/50 text-slate-400 border border-slate-700'}`}
-                      >
-                        {usarBD ? <Database className="w-3 h-3 text-cyan-400" /> : <Edit2 className="w-3 h-3" />}
-                        {usarBD ? 'CATÁLOGO ACTIVO' : 'MODO MANUAL'}
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="relative">
-                    <select 
-                      value={proyecto} 
-                      onChange={e => setProyecto(e.target.value)} 
-                      className="w-full bg-[#0b111b]/50 border border-slate-700 text-white rounded-2xl p-3.5 sm:p-4 transition-all font-bold text-base sm:text-lg cursor-pointer appearance-none focus:border-cyan-500"
-                    >
-                      {PROYECTOS_POR_REGIONAL[regional]?.map(p => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                      <option value="OTRO">OTRO...</option>
-                    </select>
-                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-cyan-500">
-                      <ChevronDown className="w-5 h-5" />
-                    </div>
-                  </div>
-                  {proyecto === "OTRO" && (
-                    <input 
-                      type="text" 
-                      value={proyectoPersonalizado} 
-                      onChange={e => setProyectoPersonalizado(e.target.value)} 
-                      className="w-full bg-[#0b111b]/50 border border-slate-700 text-white rounded-2xl p-3.5 sm:p-4 transition-all font-semibold mt-3 focus:border-sky-500" 
-                      placeholder="Escribe el nombre del proyecto..." 
-                    />
-                  )}
-                </div>
-
-                <div className="pt-2">
-                  <div className="bg-[#101925] border border-slate-700 rounded-xl p-4 sm:p-5 flex flex-col gap-3 relative shadow-inner">
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center gap-2">
-                        <MapPin className="w-4 h-4 shrink-0 text-cyan-400" />
-                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest">Ubicación del Lote</span>
-                      </div>
-                      {!usarBD && tieneBD && (
-                        <span className="text-[9px] text-slate-500 font-semibold tracking-widest uppercase flex items-center gap-1 shrink-0">
-                          <Edit2 className="w-3 h-3" /> Ingreso Manual
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 sm:gap-4">
-                      <div className="space-y-1.5 text-center flex flex-col">
-                        <label className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-cyan-500">UV</label>
-                        {modoBD ? (
-                          <div className="relative">
-                            <select
-                              value={uv}
-                              onChange={handleUvChange}
-                              className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold appearance-none cursor-pointer outline-none focus:border-cyan-500"
-                            >
-                              <option value="" disabled hidden>Selec.</option>
-                              {uvsDisponibles.map(u => <option key={u} value={u}>{u}</option>)}
-                            </select>
-                            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-cyan-500">
-                              <ChevronDown className="w-3 h-3" />
-                            </div>
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            value={uv}
-                            onChange={handleUvChange}
-                            placeholder="Ej. 49"
-                            className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold placeholder-slate-600 outline-none focus:border-cyan-500"
-                          />
-                        )}
-                      </div>
-                      <div className="space-y-1.5 text-center flex flex-col">
-                        <label className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-cyan-500">MZN</label>
-                        {modoBD ? (
-                          <div className="relative">
-                            <select
-                              value={mzn}
-                              onChange={handleMznChange}
-                              className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold appearance-none cursor-pointer outline-none focus:border-cyan-500"
-                            >
-                              <option value="" disabled hidden>Selec.</option>
-                              {mznsDisponibles.map(m => <option key={m} value={m}>{m}</option>)}
-                            </select>
-                            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-cyan-500">
-                              <ChevronDown className="w-3 h-3" />
-                            </div>
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            value={mzn}
-                            onChange={handleMznChange}
-                            placeholder="Ej. 6"
-                            className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold placeholder-slate-600 outline-none focus:border-cyan-500"
-                          />
-                        )}
-                      </div>
-                      <div className="space-y-1.5 text-center flex flex-col">
-                        <label className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-cyan-500">LOTE</label>
-                        {modoBD ? (
-                          <div className="relative">
-                            <select
-                              value={lote}
-                              onChange={handleLoteChange}
-                              className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold appearance-none cursor-pointer outline-none focus:border-cyan-500"
-                            >
-                              <option value="" disabled hidden>Selec.</option>
-                              {lotesDisponibles.map(l => <option key={l} value={l}>{l}</option>)}
-                            </select>
-                            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-cyan-500">
-                              <ChevronDown className="w-3 h-3" />
-                            </div>
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            value={lote}
-                            onChange={handleLoteChange}
-                            placeholder="Ej. 9"
-                            className="w-full bg-[#0b111b] border border-slate-700 text-white rounded-xl p-3 text-center text-xs sm:text-sm font-bold placeholder-slate-600 outline-none focus:border-cyan-500"
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 relative mt-4">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <LayoutTemplate className="w-3 h-3 shrink-0 text-cyan-500" /> Categoría del Lote
-                  </label>
-                  <input 
-                    type="text" 
-                    value={categoria} 
-                    onChange={e => setCategoria(e.target.value)} 
-                    placeholder="Ej. LOTE S/CALLE ESQ. A" 
-                    className="w-full rounded-xl p-3.5 text-xs sm:text-sm font-semibold placeholder-slate-600 outline-none bg-[#0b111b] border border-slate-700 text-white focus:border-cyan-500" 
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 mt-4">
-                  <div className="space-y-2.5 relative">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                      <MapIcon className="w-4 h-4 shrink-0 text-cyan-500" /> Superficie <span className="text-slate-600 normal-case">(m²)</span>
-                    </label>
-                    <input 
-                      type="number"
-                      required
-                      step="0.01"
-                      value={superficie}
-                      onChange={e => setSuperficie(e.target.value)}
-                      placeholder="Ej. 300" 
-                      className="w-full rounded-2xl p-3.5 sm:p-4 font-extrabold text-lg sm:text-xl placeholder-slate-600 outline-none bg-[#0b111b] border border-slate-700 text-cyan-400 focus:border-cyan-500" 
-                    />
-                  </div>
-                  <div className="space-y-2.5 relative">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                      <DollarSign className="w-4 h-4 shrink-0 text-cyan-500" /> Precio <span className="text-slate-600 normal-case">/ m²</span>
-                    </label>
-                    <input 
-                      type="number"
-                      required
-                      step="0.01"
-                      value={precio}
-                      onChange={e => setPrecio(e.target.value)}
-                      placeholder="Ej. 45" 
-                      className="w-full rounded-2xl p-3.5 sm:p-4 font-extrabold text-lg sm:text-xl placeholder-slate-600 outline-none bg-[#0b111b] border border-slate-700 text-cyan-400 focus:border-cyan-500" 
-                    />
-                  </div>
-                </div>
-
-                <div className={`bg-[#0b111b]/80 border p-4 sm:p-5 rounded-xl relative overflow-hidden mt-4 ${tipoCotizacion === 'contado' ? 'border-sky-500/40' : 'border-cyan-500/40'}`}>
-                  <div className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-widest flex items-center gap-2 mb-4 ${tipoCotizacion === 'contado' ? 'text-sky-400' : 'text-cyan-400'}`}>
-                    <div className="p-1.5 rounded-lg border bg-cyan-900/50 border-cyan-500/50 shrink-0">
-                      <Gift className="w-4 h-4 text-cyan-300" />
-                    </div>
-                    {tipoCotizacion === 'contado' ? '1. Venta al Contado (Diciembre 2026)' : '2 y 3. Campaña Venta a Plazos + Anexo III'}
-                  </div>
-                  
-                  <div className="relative z-10">
-                    {tipoCotizacion === 'contado' ? (
-                      <div className="space-y-3">
-                        <label className="text-[10px] sm:text-[11px] font-bold text-slate-300 uppercase tracking-widest flex items-center gap-2">
-                          <Timer className="w-4 h-4 text-sky-400" /> Modalidad de Liquidación (Cliente Nuevo)
-                        </label>
-                        <div className="relative">
-                          <select 
-                            value={plazoLiquidacion} 
-                            onChange={(e) => setPlazoLiquidacion(e.target.value)} 
-                            className="w-full bg-[#080d15] border border-sky-500/50 text-sky-100 rounded-xl p-3.5 outline-none font-bold text-xs sm:text-sm appearance-none cursor-pointer focus:border-sky-400" 
-                          >
-                            <option value="1">{`Venta al contado (-22% | TC equiv: Bs ${(tcFlexible * 0.78).toFixed(2)})`}</option>
-                            <option value="5">{`Liquidación en 5 días (-18% | TC equiv: Bs ${(tcFlexible * 0.82).toFixed(2)})`}</option>
-                            <option value="30">{`Liquidación en 30 días (-12% | TC equiv: Bs ${(tcFlexible * 0.88).toFixed(2)})`}</option>
-                          </select>
-                          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-sky-500">
-                            <ChevronDown className="w-5 h-5" />
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                          <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={aplicarDescuentoCredito}
-                              onChange={e => setAplicarDescuentoCredito(e.target.checked)}
-                              className="w-4 h-4 rounded bg-slate-900 border-slate-600 accent-cyan-500 shrink-0"
-                            />
-                            Aplicar Beneficios Campaña Diciembre 2026
-                          </label>
-                          <span className="text-xs font-black text-cyan-400 bg-cyan-950/60 px-2.5 py-1 rounded-lg border border-cyan-500/30">
-                            Total: -$us {formatMoney(descuentoCreditoTotalActual)}
-                          </span>
-                        </div>
-
-                        {aplicarDescuentoCredito && (
-                          <div className="grid grid-cols-1 gap-3 text-xs">
-                            <div className="bg-[#080d15] p-3 rounded-xl border border-slate-800 flex justify-between items-center">
-                              <div>
-                                <div className="text-[10px] font-bold text-slate-400 uppercase">2. Descuento Base por Valor Lote</div>
-                                <div className="text-[11px] text-slate-500">Valor lista: $us {formatMoney(valorLoteActual)}</div>
-                              </div>
-                              <div className="text-sm font-black text-emerald-400">-$us {formatMoney(descuentoBaseCreditoActual)}</div>
-                            </div>
-
-                            <div className="bg-[#080d15] p-3 rounded-xl border border-slate-800 space-y-2">
-                              <div className="flex justify-between items-center">
-                                <span className="text-[10px] font-bold text-cyan-400 uppercase flex items-center gap-1">
-                                  <Sparkles className="w-3 h-3" /> 3. Anexo III · Incremento Cuota Inicial
-                                </span>
-                                <span className="text-sm font-black text-cyan-300">-$us {formatMoney(descuentoAnexoIIIActual)}</span>
-                              </div>
-                              <select
-                                value={modoAnexoIII}
-                                onChange={(e) => setModoAnexoIII(e.target.value as 'auto' | EscalaIncremento)}
-                                className="w-full bg-[#0b111b] border border-slate-700 text-slate-200 rounded-lg p-2 text-xs font-bold outline-none focus:border-cyan-500"
-                              >
-                                <option value="auto">{`Automático s/inicial (+${puntosIncrementoPreview.toFixed(1)} pp sobre base ${pctInicialParametrizado.toFixed(0)}%)`}</option>
-                                <option value="ninguno">Sin incremento adicional ($us 0)</option>
-                                <option value="3_599">Escala 3% a 5,99% (+pp)</option>
-                                <option value="6_799">Escala 6% a 7,99% (+pp)</option>
-                                <option value="8_mas">Escala 8% o más (+pp)</option>
-                              </select>
-                              <p className="text-[10px] text-slate-500">
-                                Descuento combinado equivalente: <strong className="text-slate-300">$us {formatMoney(descuentoM2InformativoActual)}/m²</strong>
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {tipoCotizacion === 'credito' && (
-                  <label className="block text-xs text-slate-300 mt-4">
-                    Primer mes de pago propuesto (confirmar con el cliente)
-                    <input
-                      type="month"
-                      min={fechaTC.slice(0, 7)}
-                      value={primerMesPago}
-                      onChange={e => setPrimerMesPago(e.target.value)}
-                      className="mt-2 w-full bg-slate-950 border border-slate-600 rounded-xl p-3 text-white"
-                    />
-                  </label>
-                )}
-
-                {tipoCotizacion === 'credito' && (
-                  <div className="grid grid-cols-12 gap-4 sm:gap-5 mt-4">
-                    <div className="col-span-12 md:col-span-8 bg-cyan-950/30 border border-cyan-500/40 p-4 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-4 relative">
-                      <div className="space-y-2">
-                        <label className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-widest flex items-center gap-1.5 ${modoInicial === 'porcentaje' ? 'text-cyan-400' : 'text-slate-500'}`}>
-                          <Percent className="w-3.5 h-3.5 shrink-0" /> Inicial (%)
-                        </label>
-                        <input 
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={inicialPorcentaje} 
-                          onFocus={() => setModoInicial('porcentaje')}
-                          onChange={(e) => {
-                            setModoInicial('porcentaje');
-                            setInicialPorcentaje(e.target.value);
-                          }} 
-                          placeholder={modoInicial === 'monto' ? 'Auto' : 'Ej. 10'} 
-                          className={`w-full bg-[#0b111b] border rounded-xl p-3 sm:p-3.5 outline-none font-bold text-sm sm:text-base placeholder-slate-600 ${modoInicial === 'porcentaje' ? 'border-cyan-500 text-white' : 'border-slate-700 text-slate-500'}`} 
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-widest flex items-center gap-1.5 ${modoInicial === 'monto' ? 'text-cyan-400' : 'text-slate-500'}`}>
-                          <DollarSign className="w-3.5 h-3.5 shrink-0" /> Monto ($us)
-                        </label>
-                        <input 
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={inicialMonto} 
-                          onFocus={() => setModoInicial('monto')}
-                          onChange={(e) => {
-                            setModoInicial('monto');
-                            setInicialMonto(e.target.value);
-                          }} 
-                          placeholder={modoInicial === 'porcentaje' ? 'Auto' : 'Ej. 1000'} 
-                          className={`w-full bg-[#0b111b] border rounded-xl p-3 sm:p-3.5 outline-none font-black text-sm sm:text-base placeholder-slate-600 ${modoInicial === 'monto' ? 'border-cyan-500 text-cyan-400' : 'border-slate-700 text-slate-500'}`} 
-                        />
-                      </div>
-                    </div>
-                    
-                    <div className="col-span-12 md:col-span-4 space-y-2">
-                      <label className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-cyan-400 shrink-0" /> Plazo
-                      </label>
-                      <div className="relative h-[calc(100%-1.5rem)]">
-                        <select 
-                          required
-                          value={años}
-                          onChange={e => setAños(e.target.value)} 
-                          className="w-full bg-[#0b111b]/50 border border-slate-700 text-white rounded-2xl p-3.5 outline-none font-bold text-sm sm:text-base appearance-none pr-10 cursor-pointer h-full min-h-[50px] focus:border-cyan-500"
-                        >
-                          <option value="" disabled hidden>Selec.</option>
-                          {[...Array(14)].map((_, i) => (
-                            <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? 'Año' : 'Años'}</option>
-                          ))}
-                        </select>
-                        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-cyan-500">
-                          <ChevronRight className="w-5 h-5 rotate-90" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <button 
-                  type="submit"
-                  disabled={isCalculating} 
-                  className={`w-full mt-6 sm:mt-8 bg-gradient-to-r ${tipoCotizacion === 'contado' ? 'from-sky-500 via-blue-500 to-sky-400' : 'from-cyan-500 via-blue-500 to-cyan-400'} text-[#06090f] font-black py-4 sm:py-5 px-6 rounded-2xl transition-all duration-300 flex items-center justify-center gap-2 sm:gap-3 uppercase tracking-widest text-sm sm:text-lg relative overflow-hidden group ${isCalculating ? 'opacity-80 scale-95' : 'hover:-translate-y-1'}`}
-                >
-                  <span className="relative z-10 flex items-center gap-2 sm:gap-3">
-                    {isCalculating ? (
-                      <><Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin shrink-0 text-[#06090f]" /> Procesando...</>
-                    ) : (
-                      <>Calcular Propuesta <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" /></>
-                    )}
-                  </span>
-                </button>
-              </form>
-            </div>
-          </div>
-          
-          <div ref={resultadosRef} className="lg:col-span-7 flex flex-col gap-5 sm:gap-6 scroll-mt-6 min-w-0 w-full">
-            {!resultado || isCalculating ? (
-              <div className="glass-panel rounded-2xl h-full min-h-[400px] sm:min-h-[600px] flex flex-col items-center justify-center text-slate-500 p-6 sm:p-10 text-center border border-slate-700/50 bg-[#0d1420]/60 backdrop-blur-xl">
-                <div className="bg-[#0b111b] p-6 sm:p-8 rounded-full mb-6 border border-cyan-500/50">
-                  {isCalculating ? (
-                    <Loader2 className="w-12 h-12 sm:w-16 sm:h-16 animate-spin text-cyan-400" />
-                  ) : (
-                    <Calculator className="w-12 h-12 sm:w-16 sm:h-16 text-cyan-400" />
-                  )}
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-bold text-white tracking-tight mb-2">
-                  {isCalculating ? "Calculando Escenarios..." : "Simulador Financiero Quantum"}
-                </h3>
-                <p className="text-sm sm:text-base max-w-md text-slate-400 font-medium leading-relaxed px-2">
-                  Selecciona el lote o ingresa las dimensiones para proyectar la inversión con las condiciones vigentes de Diciembre 2026.
-                </p>
-              </div>
-            ) : (
-              <div className="glass-panel rounded-xl sm:rounded-2xl p-5 sm:p-8 relative overflow-hidden border border-slate-600/50 bg-[#0d1420]/95 backdrop-blur-2xl">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 pb-5 border-b border-slate-700 gap-4 relative z-10">
-                  <h2 className="text-2xl font-extrabold text-white flex items-center gap-3 tracking-tight">
-                    <div className="p-2 rounded-xl text-[#0b111b] shrink-0 bg-gradient-to-br from-cyan-400 to-blue-500">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div> 
-                    Propuesta de Inversión
-                  </h2>
-                  <span className="border text-[10px] font-black px-4 py-2 rounded-full uppercase tracking-widest flex items-center justify-center gap-2 bg-cyan-950/60 text-cyan-400 border-cyan-500/50">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span> 
-                    {resultado.tipoCotizacion === 'contado' ? resultado.plazoLiquidacionVisual : 'Venta a Plazos · Campaña Dic 2026'}
-                  </span>
-                </div>
-                
-                <div className="relative z-10 space-y-6">
-                  
-                  <div className="flex flex-col sm:flex-row gap-4 items-center justify-between bg-[#080d15]/80 p-4 rounded-2xl border border-slate-700">
-                    <div className="flex items-center gap-3 w-full sm:w-auto">
-                      <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-600 shrink-0">
-                        <MapPin className="w-5 h-5 text-cyan-400" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-0.5">Proyecto</div>
-                        <div className="text-white font-black text-lg uppercase leading-none truncate">{resultado.proyecto}</div>
-                        {resultado.categoria && resultado.categoria !== "ESTÁNDAR" && (
-                          <div className="text-[9px] text-cyan-400 font-bold mt-1 tracking-wider truncate bg-cyan-950/30 px-2 py-0.5 rounded border border-cyan-500/20 w-max">
-                            {resultado.categoria}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex justify-end gap-2 w-full sm:w-auto">
-                      <div className="text-center px-4 py-2 bg-slate-900/80 rounded-xl border border-slate-700 flex-1 sm:flex-none">
-                        <div className="text-[8px] font-extrabold text-slate-500 uppercase mb-1">UV</div>
-                        <div className="text-cyan-400 font-black text-base leading-none">{resultado.uv || '-'}</div>
-                      </div>
-                      <div className="text-center px-4 py-2 bg-slate-900/80 rounded-xl border border-slate-700 flex-1 sm:flex-none">
-                        <div className="text-[8px] font-extrabold text-slate-500 uppercase mb-1">MZN</div>
-                        <div className="text-cyan-400 font-black text-base leading-none">{resultado.mzn || '-'}</div>
-                      </div>
-                      <div className="text-center px-4 py-2 rounded-xl border flex-1 sm:flex-none bg-cyan-950/60 border-cyan-500/50">
-                        <div className="text-[8px] font-extrabold uppercase mb-1 text-cyan-400">LOTE</div>
-                        <div className="text-white font-black text-base leading-none">{resultado.lote || '-'}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-950/20 text-sm text-slate-200 leading-relaxed">
-                    <strong>TC cotizado el {fechaLegible(resultado.fechaTC)}: Bs {resultado.tcOriginal.toFixed(2)} / US$ 1.</strong>{' '}
-                    {resultado.tipoCotizacion === 'credito'
-                      ? 'Cuota inicial al TC del día de la venta. Mensualidades fijas en dólares convertibles al TC vigente de cada fecha de pago.'
-                      : 'El descuento promocional se aplica una sola vez: directo al precio en dólares o como TC equivalente en bolivianos.'}
-                  </div>
-
-                  {resultado.tipoCotizacion === 'contado' && (
-                    <div className="space-y-6">
-                      <div className="relative overflow-hidden bg-gradient-to-br from-sky-950 via-[#080d15] to-[#080d15] p-6 sm:p-10 rounded-xl border border-sky-500/50 text-center">
-                        <div className="relative z-10 flex flex-col items-center justify-center">
-                          <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-sky-950/80 border border-sky-500/50 mb-5">
-                            <Timer className="w-4 h-4 text-sky-400" />
-                            <span className="text-sky-200 text-xs font-black uppercase tracking-widest">
-                              {resultado.plazoLiquidacionVisual} (-{(resultado.descPctAplicado * 100).toFixed(0)}%)
-                            </span>
-                          </div>
-
-                          <div className="text-4xl sm:text-6xl font-black text-white tracking-tight leading-none mb-3">
-                            $us {resultado.valorFinal}
-                          </div>
-                          
-                          <div className="mt-6 w-full max-w-3xl">
-                            <div className="flex items-center justify-center gap-2 text-sky-400 text-xs font-black uppercase tracking-widest mb-4">
-                              <Scale className="w-4 h-4" /> Equivalencia Financiera Conmutativa
-                            </div>
-                            
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              <div className="bg-[#101925] border border-sky-500/30 p-5 rounded-2xl text-left">
-                                <div className="text-sky-400 font-bold text-[10px] tracking-widest uppercase mb-3 text-center border-b border-sky-500/20 pb-2">
-                                  Opción A: Descuento al Precio
-                                </div>
-                                <div className="flex justify-between text-sm mb-1.5">
-                                  <span className="text-slate-400">Precio Lista</span>
-                                  <span className="font-bold text-slate-200">$us {resultado.valorOriginal}</span>
-                                </div>
-                                <div className="flex justify-between text-sm mb-1.5">
-                                  <span className="text-slate-400">Descuento ({(resultado.descPctAplicado * 100).toFixed(0)}%)</span>
-                                  <span className="text-cyan-400 font-bold">-$us {resultado.ahorroTotal}</span>
-                                </div>
-                                <div className="flex justify-between text-sm border-t border-slate-700 pt-2 mt-2 mb-1.5">
-                                  <span className="text-slate-300 font-bold">Precio Final</span>
-                                  <span className="font-black text-white">$us {resultado.valorFinal}</span>
-                                </div>
-                                <div className="flex justify-between text-sm mb-3">
-                                  <span className="text-slate-400">T.C. Referencial</span>
-                                  <span className="font-bold text-slate-200">x Bs {resultado.tcOriginal.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between text-base border-t border-sky-500/50 pt-3">
-                                  <span className="text-sky-400 font-black">Total Bs.</span> 
-                                  <span className="font-black text-sky-300">Bs. {resultado.totalBsA}</span>
-                                </div>
-                              </div>
-
-                              <div className="bg-[#101925] border border-cyan-500/30 p-5 rounded-2xl text-left">
-                                <div className="text-cyan-400 font-bold text-[10px] tracking-widest uppercase mb-3 text-center border-b border-cyan-500/20 pb-2">
-                                  Opción B: Descuento al T.C.
-                                </div>
-                                <div className="flex justify-between text-sm mb-1.5">
-                                  <span className="text-slate-400">T.C. Referencial</span>
-                                  <span className="font-bold text-slate-200">Bs {resultado.tcOriginal.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between text-sm mb-1.5">
-                                  <span className="text-slate-400">Descuento ({(resultado.descPctAplicado * 100).toFixed(0)}%)</span>
-                                  <span className="text-cyan-400 font-bold">-{(resultado.descPctAplicado * 100).toFixed(0)}%</span>
-                                </div>
-                                <div className="flex justify-between text-sm border-t border-slate-700 pt-2 mt-2 mb-1.5">
-                                  <span className="text-slate-300 font-bold">TC Equivalente</span>
-                                  <span className="font-black text-white">Bs {resultado.tcEfectivo.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between text-sm mb-3">
-                                  <span className="text-slate-400">Precio Lista</span>
-                                  <span className="font-bold text-slate-200">x $us {resultado.valorOriginal}</span>
-                                </div>
-                                <div className="flex justify-between text-base border-t border-cyan-500/50 pt-3">
-                                  <span className="text-cyan-400 font-black">Total Bs.</span> 
-                                  <span className="font-black text-cyan-300">Bs. {resultado.totalBsB}</span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {resultado.tipoCotizacion === 'credito' && (
-                    <div className="space-y-6">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        <div className="bg-[#101925] p-5 rounded-2xl border border-slate-700">
-                          <div className="text-cyan-500 text-[10px] font-extrabold uppercase tracking-widest">Valor Final del Lote</div>
-                          <div className="text-3xl font-black text-white mt-1">$us {resultado.valorFinal}</div>
-                          <div className="text-xs font-bold text-cyan-500 mt-1">Ref. hoy: Bs. {resultado.valorFinalBs}</div>
-                          {resultado.ahorroTotalRaw > 0 && (
-                            <div className="mt-3 space-y-1 text-[10px] text-cyan-300 font-bold bg-cyan-950/60 p-2.5 rounded-xl border border-cyan-500/30">
-                              <div>• Desc. Base Campaña: -$us {formatMoney(resultado.descuentoFijoAplicado)}</div>
-                              {resultado.descuentoAnexoIIIAplicado > 0 && (
-                                <div>• Bono Anexo III ({resultado.escalaAnexoIIILabel}): -$us {formatMoney(resultado.descuentoAnexoIIIAplicado)}</div>
-                              )}
-                              <div className="text-emerald-400 pt-1 border-t border-cyan-500/20">
-                                Ahorro Total: $us {resultado.ahorroTotal} ($us {formatMoney(resultado.descuentoM2Equivalente)}/m²)
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                        <div className="bg-[#101925] p-5 rounded-2xl border border-slate-700 flex flex-col justify-between">
-                          <div>
-                            <div className="text-cyan-400 text-[10px] font-extrabold uppercase tracking-widest">Cuota Inicial ({resultado.inicialPct}%)</div>
-                            <div className="text-3xl font-black text-white mt-1">$us {resultado.inicial}</div>
-                            <div className="text-xs font-bold text-cyan-500 mt-1">Al TC de hoy: Bs. {resultado.inicialBs}</div>
-                          </div>
-                          <div className="mt-4 pt-3 border-t border-slate-800 flex justify-between items-baseline">
-                            <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Cuota Mensual ({resultado.plazo}a):</span>
-                            <span className="text-lg font-black text-emerald-400">
-                              $us {resultado.mensual} <span className="text-xs text-slate-400">(Bs. {resultado.mensualBs})</span>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="border border-cyan-500/40 rounded-2xl overflow-hidden bg-[#080d15] w-full">
-                        <div className="p-5 border-b border-slate-800 bg-gradient-to-r from-cyan-950/40 to-transparent">
-                          <h3 className="text-white font-black text-lg flex items-center gap-2">
-                            <Calendar className="w-5 h-5 text-cyan-400" /> Cronograma de Pagos ({resultado.plazo * 12} cuotas)
-                          </h3>
-                          <p className="text-slate-400 text-xs mt-1">
-                            Inicio proyectado: <strong className="text-cyan-400">{resultado.planPagosDetallado?.[0]?.mesLabel}</strong>.
-                          </p>
-                        </div>
-                        
-                        <button
-                          type="button"
-                          onClick={() => setExpandedPlan(!expandedPlan)}
-                          className="w-full bg-[#101925] p-4 flex justify-between items-center hover:bg-slate-900 transition-colors border-b border-slate-800"
-                        >
-                          <span className="text-cyan-400 font-bold text-xs sm:text-sm tracking-widest uppercase">
-                            Desplegar tabla de amortización
-                          </span>
-                          <ChevronDown className={`w-5 h-5 text-cyan-400 transition-transform duration-300 ${expandedPlan ? 'rotate-180' : ''}`} />
-                        </button>
-
-                        {expandedPlan && (
-                          <div className="overflow-y-auto max-h-[320px] bg-[#0b111b]">
-                            <table className="w-full text-left text-xs whitespace-nowrap">
-                              <thead className="sticky top-0 bg-[#090e17] z-30 border-b border-slate-700">
-                                <tr className="text-[10px] font-black text-slate-500 uppercase tracking-widest text-center">
-                                  <th className="p-3.5">Cuota</th>
-                                  <th className="p-3.5">Mes</th>
-                                  <th className="p-3.5 text-cyan-400">Monto Fijo ($us)</th>
-                                </tr>
-                              </thead>
-                              <tbody className="font-semibold">
-                                {resultado.planPagosDetallado?.map((row) => (
-                                  <tr key={row.nro} className="border-b border-slate-800/50 text-center hover:bg-slate-800/60">
-                                    <td className="p-3 text-slate-500 font-bold">#{row.nro}</td>
-                                    <td className="p-3 text-slate-300">{row.mesLabel}</td>
-                                    <td className="p-3 font-black text-cyan-400">$us {Number(row.cuotaUsd).toFixed(2)}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="border border-cyan-500/40 rounded-2xl overflow-hidden bg-[#101925] w-full">
-                        <div className="bg-[#0b111b] p-4 border-b border-cyan-500/30">
-                          <h3 className="text-slate-200 font-bold text-sm tracking-wide flex items-center gap-2">
-                            <Activity className="w-4 h-4 text-cyan-500 shrink-0" /> Comparativa de Plazos (1 a 14 Años)
-                          </h3>
-                        </div>
-                        <div className="p-3 sm:p-5 max-h-[320px] overflow-y-auto">
-                          <div className="grid grid-cols-3 gap-2 pb-3 border-b border-slate-800 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center sticky top-0 bg-[#101925]">
-                            <div>Plazo</div>
-                            <div className="text-cyan-400">Cuota ($us)</div>
-                            <div className="text-cyan-400">Equiv. Hoy (Bs)</div>
-                          </div>
-                          <div className="pt-2 space-y-1">
-                            {resultado.planPlazosAlternativos?.map((plan) => (
-                              <div
-                                key={plan.año}
-                                className={`grid grid-cols-3 gap-2 p-2.5 rounded-xl text-center text-xs sm:text-sm font-bold ${plan.isCurrent ? 'bg-cyan-950/80 border border-cyan-500/60 text-white shadow-md' : 'text-slate-300 hover:bg-slate-800/60'}`}
-                              >
-                                <div>{plan.año} {plan.año === 1 ? 'Año' : 'Años'}</div>
-                                <div className="font-black text-cyan-300">$us {plan.cuotaUsd}</div>
-                                <div className="text-slate-400">Bs. {plan.cuotaBs}</div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="mt-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row gap-3">
-                    <button 
-                      type="button"
-                      onClick={copiarTexto} 
-                      className="flex-1 bg-[#0b111b] border border-cyan-500/60 text-cyan-400 hover:bg-cyan-900/30 font-black py-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm uppercase tracking-wider"
-                    >
-                      {copiado ? <CheckCircle2 className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
-                      {copiado ? 'COPIADO' : 'COPIAR PROPUESTA'}
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={enviarWhatsApp} 
-                      className="flex-1 bg-gradient-to-r from-[#25D366] to-[#1DA851] hover:from-[#1DA851] hover:to-[#15873e] text-[#06090f] font-black py-4 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg text-sm uppercase tracking-wider"
-                    >
-                      <Send className="w-5 h-5" /> Enviar por WhatsApp
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-        
-        <footer className="quantum-footer no-print">
-          <span>CELINA <strong>QUANTUM v3.0</strong> · Campaña Diciembre 2026</span>
-          <span>Arquitectura y Desarrollo · <strong>OSCAR SARAVIA ®</strong></span>
-        </footer>
       </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/inventory/ProjectSelector.tsx
+// ══════════════════════════════════════════════════════════════════════
+function ProjectSelector({ c, compacto }: { c: Cotizador; compacto?: boolean }) {
+  const sel = `h-10 rounded-xl appearance-none pl-3 pr-8 text-sm font-bold outline-none cursor-pointer ${
+    compacto ? 'bg-[#0b2140] border border-[#1c3a63] text-white focus:border-[#2f6bff]' : 'w-full h-12 bg-white border border-slate-300 text-slate-900 focus:border-[#2f6bff]'
+  }`;
+  const chevron = compacto ? 'text-slate-400' : 'text-slate-500';
+  return (
+    <div className={compacto ? 'flex items-center gap-2' : 'grid grid-cols-2 gap-2'}>
+      <div className="relative">
+        <label className="sr-only" htmlFor="sel-regional">Regional</label>
+        <select id="sel-regional" value={c.regional} onChange={(e) => c.setRegional(e.target.value)} className={sel}>
+          {Object.keys(PROYECTOS_POR_REGIONAL).map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+        <ChevronDown className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 ${chevron}`} />
+      </div>
+      <div className="relative">
+        <label className="sr-only" htmlFor="sel-proyecto">Proyecto</label>
+        <select id="sel-proyecto" value={c.proyecto} onChange={(e) => c.setProyecto(e.target.value)} className={sel + (compacto ? ' min-w-48' : '')}>
+          {PROYECTOS_POR_REGIONAL[c.regional]?.map((p) => <option key={p} value={p}>{p}</option>)}
+          <option value="OTRO">OTRO…</option>
+        </select>
+        <ChevronDown className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 ${chevron}`} />
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/quotation/LoteCard.tsx
+// ══════════════════════════════════════════════════════════════════════
+/** Ficha comercial del terreno seleccionado. La inicial se muestra primero en dinero. */
+function LoteCard({ c, onVerMapa }: { c: Cotizador; onVerMapa: () => void }) {
+  const l = c.loteActual;
+  if (!l) return null;
+  const libre = esCotizable(l.estado);
+  const lista = l.superficie * l.precio;
+  const p = c.preview;
+  const credito = c.modalidad === 'credito';
+  const tc = Number(c.tcInput) || TIPO_DE_CAMBIO.valor;
+  return (
+    <Card className="p-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 truncate">{l.proyecto}</div>
+          <div className="text-xl font-extrabold text-[#07162a] leading-tight">
+            UV {l.uv} · MZN {l.mzn} · Lote {l.lote}
+          </div>
+        </div>
+        <Badge tono={libre ? 'ok' : 'err'}>{l.estado || 'SIN ESTADO'}</Badge>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+        <span className="flex items-center gap-1"><Ruler className="w-4 h-4" /> <b className="num text-[#07162a]">{l.superficie}</b> m²</span>
+        <span className="flex items-center gap-1"><Tag className="w-4 h-4" /> US$ <b className="num text-[#07162a]">{formatMoney(l.precio)}</b>/m²</span>
+        {l.categoria && l.categoria !== 'ESTÁNDAR' && <span className="font-semibold">{l.categoria}</span>}
+      </div>
+      <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 p-3">
+        {credito ? (
+          <>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Cuota inicial</div>
+            {p?.ok && (c.inicialPct !== '' || c.inicialMonto !== '') ? (
+              <div className="num text-2xl font-extrabold text-[#07162a]">US$ {formatMoney(p.inicialMonto)}</div>
+            ) : (
+              <div className="text-sm text-slate-500">Ingresa la inicial del cliente para calcularla.</div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Valor de contado</div>
+            {p?.ok ? (
+              <div className="num text-2xl font-extrabold text-[#07162a]">US$ {formatMoney(p.precioFinal)}</div>
+            ) : (
+              <div className="text-sm text-slate-500">—</div>
+            )}
+          </>
+        )}
+        <div className="mt-1 text-xs text-slate-500 num">
+          Precio de lista US$ {formatMoney(lista)} · Ref. Bs {formatMoney(lista * tc)}
+        </div>
+      </div>
+      <button type="button" onClick={onVerMapa}
+        className="mt-3 h-11 w-full rounded-xl border border-slate-300 bg-white text-sm font-bold text-[#07162a] flex items-center justify-center gap-2">
+        <MapPin className="w-4 h-4 text-[#22d3ee]" /> Ver ubicación en el mapa
+      </button>
+    </Card>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/quotation/PrintSheet.tsx
+// ══════════════════════════════════════════════════════════════════════
+/** Hoja imprimible / "Guardar como PDF". Usa exactamente el mismo objeto Quotation que la pantalla y WhatsApp. */
+function PrintSheet({ q }: { q: Quotation }) {
+  const p = q.precio;
+  const i = q.input;
+  const credito = i.modalidad === 'credito';
+  const fila = (k: string, v: string, fuerte = false) => (
+    <tr>
+      <td style={{ padding: '6px 0', color: '#475569' }}>{k}</td>
+      <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: fuerte ? 800 : 600 }}>{v}</td>
+    </tr>
+  );
+  return (
+    <div className="print-only" style={{ fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif', fontSize: 13 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '3px solid #2f6bff', paddingBottom: 10 }}>
+        <div>
+          <div style={{ fontSize: 22, fontWeight: 800 }}>Celina Quantum</div>
+          <div style={{ color: '#475569' }}>Cotización · Campaña de Descuentos</div>
+        </div>
+        <div style={{ textAlign: 'right', color: '#475569' }}>
+          <div style={{ fontWeight: 700 }}>{q.id}</div>
+          <div>{fechaLegible(q.fechaCotizacion)}</div>
+        </div>
+      </div>
+      {i.cliente.trim() && <p style={{ marginTop: 14 }}>Cliente: <b>{i.cliente.trim()}</b></p>}
+      <h3 style={{ margin: '16px 0 6px' }}>Terreno</h3>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <tbody>
+          {fila('Proyecto', String(p.projectId ?? i.proyecto))}
+          {fila('Ubicación', `UV ${i.uv || '-'} · MZN ${i.mzn || '-'} · Lote ${i.lote || '-'}`)}
+          {fila('Superficie', `${i.superficie} m²`)}
+          {i.categoria && i.categoria !== 'ESTÁNDAR' ? fila('Categoría', i.categoria) : null}
+        </tbody>
+      </table>
+      <h3 style={{ margin: '16px 0 6px' }}>Condiciones económicas</h3>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <tbody>
+          {fila('Precio de lista', `US$ ${formatMoney(p.precioLista)}`)}
+          {fila(`Descuento (${formatPct(p.descuentoAplicadoPct)}%)`, `− US$ ${formatMoney(p.ahorro)}`)}
+          {fila('Ahorro total', `US$ ${formatMoney(p.ahorro)}`)}
+          {fila('Precio final', `US$ ${formatMoney(p.precioFinal)}  (Bs ${formatMoney(p.precioFinalBs)})`, true)}
+          {credito && q.cuota && (
+            <>
+              {fila(`Cuota inicial (${formatPct(p.inicialPct)}%)`, `US$ ${formatMoney(p.inicialMonto)}  (Bs ${formatMoney(p.inicialMontoBs)})`, true)}
+              {fila('Saldo financiado', `US$ ${formatMoney(p.saldoFinanciar)}`)}
+              {fila(`Cuota mensual · ${q.plazo} ${q.plazo === 1 ? 'año' : 'años'}`, `US$ ${formatMoney(q.cuota.cuota)}  (Bs ${formatMoney(q.cuotaBs)})`, true)}
+              {fila('Primer pago', q.cronograma[0]?.mesLabel ?? '-')}
+            </>
+          )}
+          {!credito && fila('Modalidad', `Contado / liquidación${i.diasLiquidacion > 0 ? ` en ${i.diasLiquidacion <= 30 ? 'hasta 30' : 'más de 30'} días` : ''}`)}
+        </tbody>
+      </table>
+      <p style={{ marginTop: 14, color: '#334155' }}>
+        Tipo de cambio: Bs {q.tc.toFixed(2)} por US$ 1 (autorizado el {fechaLegible(q.tcFechaAutorizacion)}). {AVISO_BS}
+      </p>
+      {q.advertencias.length > 0 && (
+        <ul style={{ color: '#92400e' }}>{q.advertencias.map((a) => <li key={a}>{a}</li>)}</ul>
+      )}
+      <p style={{ marginTop: 18, fontSize: 11, color: '#64748b' }}>
+        Condiciones sujetas a disponibilidad del lote y a la vigencia de la campaña. Esta cotización no constituye promesa de rentabilidad ni garantía de valorización.
+      </p>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/campaigns/CampaignBanner.tsx
+// ══════════════════════════════════════════════════════════════════════
+function CampaignBanner({ proyecto }: { proyecto: string }) {
+  const c = getActiveCampaign(proyecto, fechaBolivia());
+  const tiers = c.vigente && c.rule ? c.rule.creditTiers : [];
+  return (
+    <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3.5 space-y-2">
+      <div className="flex items-start gap-2">
+        <Sparkles className="w-4 h-4 text-[#2f6bff] mt-0.5 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <div className="text-sm font-extrabold text-[#07162a] leading-tight">{c.label}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Vigente desde {fechaLegible(CAMPAIGN_STATUS.vigenteDesde)}
+            {CAMPAIGN_STATUS.vigenteHasta ? ` hasta ${fechaLegible(CAMPAIGN_STATUS.vigenteHasta)}` : ' · sin fecha de cierre definida'}
+          </div>
+        </div>
+      </div>
+      {c.vigente && tiers.length > 0 && c.rule && (
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-slate-700">
+          {tiers.map((t, i) => {
+            const sig = tiers[i + 1];
+            return (
+              <div key={t.minPct} className="flex justify-between gap-2">
+                <span>Inicial {t.minPct}%{sig ? `–${sig.minPct}%` : ' o más'}</span>
+                <b className="num text-[#07162a]">{t.discountPct}%</b>
+              </div>
+            );
+          })}
+          <div className="flex justify-between gap-2 col-span-2 border-t border-sky-200 pt-1 mt-0.5">
+            <span>Contado / liquidación ≤ {c.rule.cashMaxDays} días</span>
+            <b className="num text-[#07162a]">{c.rule.cashDiscountPct}%</b>
+          </div>
+        </div>
+      )}
+      {c.kind === 'excluido' && <div className="text-[12px] text-slate-600">Este proyecto no tiene descuentos en la campaña vigente; se cotiza a precio de lista.</div>}
+      {c.avisos.map((a) => (
+        <Aviso key={a} tono="warn" icono={<AlertCircle className="w-4 h-4" />}>{a}</Aviso>
+      ))}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/inventory/InventoryStatus.tsx
+// ══════════════════════════════════════════════════════════════════════
+const NOMBRE_FUENTE = { api: 'API viva', local: 'Respaldo lotes.json', github: 'Respaldo GitHub' } as const;
+
+function InventoryStatus({ c }: { c: Cotizador }) {
+  const { inv } = c;
+  const snap = inv.snapshot;
+  const hora = snap ? new Date(snap.fetchedAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }) : '';
+  const sinEstados = snap ? !fuenteInformaEstado(snap.lotes) : false;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {inv.estado === 'cargando' && (
+          <Badge tono="info"><Loader2 className="w-3 h-3 animate-spin" /> Sincronizando inventario…</Badge>
+        )}
+        {snap && (
+          <Badge tono={c.desactualizado || inv.degradado ? 'warn' : 'ok'}>
+            {snap.source === 'api' ? <Server className="w-3 h-3" /> : <Database className="w-3 h-3" />}
+            {NOMBRE_FUENTE[snap.source]} · {hora} · {snap.lotes.length} lotes
+          </Badge>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          <div className="flex rounded-lg border border-slate-300 overflow-hidden text-[11px] font-bold" role="group" aria-label="Fuente de inventario">
+            <button type="button" onClick={() => c.setUsarApi(true)} aria-pressed={c.usarApi}
+              className={`px-2.5 h-8 ${c.usarApi ? 'bg-[#2f6bff] text-white' : 'bg-white text-slate-600'}`}>API</button>
+            <button type="button" onClick={() => c.setUsarApi(false)} aria-pressed={!c.usarApi}
+              className={`px-2.5 h-8 ${!c.usarApi ? 'bg-[#2f6bff] text-white' : 'bg-white text-slate-600'}`}>JSON</button>
+          </div>
+          <button type="button" onClick={inv.recargar} aria-label="Actualizar inventario"
+            className="h-8 w-8 rounded-lg border border-slate-300 bg-white text-slate-600 flex items-center justify-center">
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+      {inv.degradado && snap && (
+        <Aviso tono="warn" icono={<AlertCircle className="w-4 h-4" />}>
+          La fuente preferida no respondió; se usa {NOMBRE_FUENTE[snap.source].toLowerCase()}. {inv.error && <span className="opacity-80">({inv.error})</span>}
+        </Aviso>
+      )}
+      {c.desactualizado && (
+        <Aviso tono="warn" icono={<AlertCircle className="w-4 h-4" />}>
+          Inventario desactualizado (más de 30 min). Pulsa actualizar y confirma la disponibilidad antes de cotizar.
+        </Aviso>
+      )}
+      {inv.estado === 'error' && (
+        <Aviso tono="err" icono={<AlertCircle className="w-4 h-4" />}>
+          No se pudo cargar el inventario ({inv.error}). Puedes reintentar con actualizar.
+          {!c.esAdmin && ' Mientras tanto la captura manual queda habilitada y la cotización saldrá marcada como NO verificada.'}
+        </Aviso>
+      )}
+      {sinEstados && (
+        <Aviso tono="err" icono={<AlertCircle className="w-4 h-4" />}>
+          La fuente no informa el estado de los lotes: no se puede verificar disponibilidad y no se muestran lotes a los asesores.
+        </Aviso>
+      )}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/quotation/QuoteForm.tsx
+// ══════════════════════════════════════════════════════════════════════
+function Select({ children, ...p }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className="relative">
+      <select {...p} className={selectCls + ' ' + (p.className ?? '')}>{children}</select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+    </div>
+  );
+}
+
+function QuoteForm({ c, onCotizar, mostrarSelectorProyecto }: {
+  c: Cotizador; onCotizar: () => void; mostrarSelectorProyecto: boolean;
+}) {
+  const credito = c.modalidad === 'credito';
+  const bloqueadoCatalogo = c.modoCatalogo;
+  const p = c.preview;
+  const nombreProyecto = c.proyecto === 'OTRO' ? c.proyectoPersonalizado : c.proyecto;
+  const maxDesc = p?.ok ? p.descuentoMaximoPct : 0;
+  const mostrarErrorPreview = !!p && !p.ok && (c.intentoCotizar || (credito && (c.inicialPct !== '' || c.inicialMonto !== '')) || c.descManual !== '');
+
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); onCotizar(); }}
+      className="space-y-4"
+      noValidate
+    >
+      {mostrarSelectorProyecto && (
+        <div>
+          <Label>Regional y proyecto</Label>
+          <ProjectSelector c={c} />
+        </div>
+      )}
+      {c.proyecto === 'OTRO' && (
+        <div>
+          <Label>Nombre del proyecto</Label>
+          <input className={inputCls} value={c.proyectoPersonalizado} onChange={(e) => c.setProyectoPersonalizado(e.target.value)} placeholder="Escribe el nombre del proyecto" />
+          {c.proyectoPersonalizado && !c.canon && (
+            <p className="mt-1.5 text-xs text-amber-700">Proyecto no reconocido: no se aplicarán descuentos automáticos hasta validarlo.</p>
+          )}
+        </div>
+      )}
+
+      <InventoryStatus c={c} />
+
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-200/70" role="tablist" aria-label="Modalidad">
+        {(['credito', 'contado'] as const).map((m) => (
+          <button key={m} type="button" role="tab" aria-selected={c.modalidad === m} onClick={() => c.setModalidad(m)}
+            className={`h-11 rounded-xl text-sm font-bold ${c.modalidad === m ? 'bg-white text-[#07162a] shadow-sm' : 'text-slate-600'}`}>
+            {m === 'credito' ? 'Venta a plazos' : 'Contado / liquidación'}
+          </button>
+        ))}
+      </div>
+
+      <CampaignBanner proyecto={nombreProyecto} />
+
+      <div>
+        <Label hint="(opcional, para WhatsApp)">Cliente</Label>
+        <input className={inputCls} value={c.cliente} onChange={(e) => c.setCliente(e.target.value)} placeholder="Ej. Juan Pérez" autoComplete="off" />
+      </div>
+
+      {/* ───── Ubicación del lote ───── */}
+      <Card className="p-3.5 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-extrabold text-[#07162a]">Ubicación del lote</span>
+          {c.puedeManual && c.tieneInventario && (
+            <button type="button" onClick={() => c.setModoManual(!c.modoManual)}
+              className="h-8 px-2.5 rounded-lg border border-slate-300 text-[11px] font-bold text-slate-600 flex items-center gap-1">
+              <Edit2 className="w-3 h-3" /> {c.modoManual ? 'Usar inventario' : 'Captura manual'}
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {(['uv', 'mzn', 'lote'] as const).map((k) => {
+            const valor = k === 'uv' ? c.uv : k === 'mzn' ? c.mzn : c.lote;
+            const opciones = k === 'uv' ? c.uvs : k === 'mzn' ? c.mzns : c.lotes;
+            const cambiar = k === 'uv' ? c.alCambiarUv : k === 'mzn' ? c.alCambiarMzn : c.alCambiarLote;
+            return (
+              <div key={k}>
+                <Label>{k === 'uv' ? 'UV' : k === 'mzn' ? 'MZN' : 'Lote'}</Label>
+                {bloqueadoCatalogo ? (
+                  <Select value={valor} onChange={(e) => cambiar(e.target.value)} aria-label={k}
+                    disabled={k !== 'uv' && !(k === 'mzn' ? c.uv : c.mzn)}>
+                    <option value="" disabled hidden>—</option>
+                    {opciones.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </Select>
+                ) : (
+                  <input className={inputCls + ' text-center'} value={valor} onChange={(e) => cambiar(e.target.value)} placeholder={k === 'uv' ? '49' : k === 'mzn' ? '6' : '9'} aria-label={k} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {!c.tieneInventario && c.inv.estado !== 'cargando' && !!c.canon && (
+          <Aviso tono="warn" icono={<AlertCircle className="w-4 h-4" />}>
+            Sin inventario para este proyecto: la cotización saldrá marcada como <b>no verificada</b>.
+          </Aviso>
+        )}
+        {c.loteActual && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-slate-500">Estado en inventario</span>
+            <span className={`font-extrabold ${c.loteNoCotizable ? 'text-rose-700' : 'text-emerald-700'}`}>{c.estadoLote || 'SIN ESTADO'}</span>
+          </div>
+        )}
+        {c.operacionEspecial && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 space-y-2">
+            <div className="flex gap-2 font-bold"><ShieldAlert className="w-4 h-4 mt-0.5 shrink-0" />Operación especial: el lote no está disponible.</div>
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-1 w-4 h-4 accent-rose-600" checked={c.opEspecialOk} onChange={(e) => c.setOpEspecialOk(e.target.checked)} />
+              Confirmo que cotizo este lote bajo autorización de dirección. Quedará registrado.
+            </label>
+          </div>
+        )}
+
+        <div>
+          <Label>Categoría</Label>
+          <input className={inputCls} value={c.categoria} onChange={(e) => c.setCategoria(e.target.value)} readOnly={bloqueadoCatalogo} placeholder="Ej. LOTE S/CALLE ESQ. A" />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <Label hint="(m²)">Superficie</Label>
+            <input type="number" inputMode="decimal" step="0.01" className={inputCls + ' num font-bold'} value={c.superficie}
+              onChange={(e) => c.setSuperficie(e.target.value)} readOnly={bloqueadoCatalogo} placeholder="300" />
+          </div>
+          <div>
+            <Label hint="(US$/m²)">Precio</Label>
+            <input type="number" inputMode="decimal" step="0.01" className={inputCls + ' num font-bold'} value={c.precio}
+              onChange={(e) => c.setPrecio(e.target.value)} readOnly={bloqueadoCatalogo} placeholder="45" />
+          </div>
+        </div>
+        {bloqueadoCatalogo && (
+          <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Lock className="w-3 h-3" /> Superficie y precio provienen del inventario y no se pueden editar.</p>
+        )}
+      </Card>
+
+      {/* ───── Condiciones ───── */}
+      {credito ? (
+        <Card className="p-3.5 space-y-3">
+          <div className="text-sm font-extrabold text-[#07162a]">Cuota inicial y plazo</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label hint="(US$)">Monto</Label>
+              <input type="number" inputMode="decimal" min="0" step="0.01"
+                className={inputCls + ' num font-extrabold ' + (c.modoInicial === 'monto' ? 'border-[#2f6bff]' : '')}
+                value={c.modoInicial === 'monto' ? c.inicialMonto : p?.ok && c.inicialPct !== '' ? String(p.inicialMonto) : ''}
+                onFocus={() => c.setModoInicial('monto')}
+                onChange={(e) => { c.setModoInicial('monto'); c.setInicialMonto(e.target.value); }}
+                placeholder={c.modoInicial === 'porcentaje' ? 'Auto' : 'Ej. 1000'} />
+            </div>
+            <div>
+              <Label hint="(%)">Porcentaje</Label>
+              <input type="number" inputMode="decimal" min="0" step="0.01"
+                className={inputCls + ' num ' + (c.modoInicial === 'porcentaje' ? 'border-[#2f6bff] font-extrabold' : '')}
+                value={c.modoInicial === 'porcentaje' ? c.inicialPct : p?.ok && c.inicialMonto !== '' ? String(Number(p.inicialPct.toFixed(2))) : ''}
+                onFocus={() => c.setModoInicial('porcentaje')}
+                onChange={(e) => { c.setModoInicial('porcentaje'); c.setInicialPct(e.target.value); }}
+                placeholder={c.modoInicial === 'monto' ? 'Auto' : 'Ej. 15'} />
+            </div>
+          </div>
+          {c.inicialSugerida && c.modoInicial === 'monto' && (
+            <p className="text-[11px] text-slate-500">Monto sugerido por el inventario del lote; puedes modificarlo.</p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label>Plazo</Label>
+              <Select value={c.anios} onChange={(e) => c.setAnios(e.target.value)} aria-label="Plazo en años">
+                <option value="" disabled hidden>Selecciona</option>
+                {Array.from({ length: PLAZO_MAX_ANIOS }, (_, i) => i + 1).map((a) => (
+                  <option key={a} value={a}>{a} {a === 1 ? 'año' : 'años'}</option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Primer pago</Label>
+              <input type="month" className={inputCls} value={c.primerMes} onChange={(e) => c.setPrimerMes(e.target.value)} />
+            </div>
+          </div>
+        </Card>
+      ) : (
+        <Card className="p-3.5 space-y-3">
+          <div className="text-sm font-extrabold text-[#07162a]">Liquidación</div>
+          <Select value={String(c.diasLiq)} onChange={(e) => c.setDiasLiq(Number(e.target.value))} aria-label="Plazo de liquidación">
+            <option value="0">Venta al contado</option>
+            <option value="30">Liquidación hasta 30 días</option>
+            <option value="31">Liquidación en más de 30 días</option>
+          </Select>
+          {c.diasLiq > 30 && (
+            <p className="text-xs text-amber-700">Más de 30 días no califica para el descuento de contado.</p>
+          )}
+        </Card>
+      )}
+
+      <div>
+        <Label hint={p?.ok ? `(máx. ${formatPct(maxDesc)}%)` : '(opcional)'}>Descuento a aplicar %</Label>
+        <input type="number" inputMode="decimal" min="0" step="0.01" className={inputCls + ' num'} value={c.descManual}
+          onChange={(e) => c.setDescManual(e.target.value)} placeholder={p?.ok ? `Vacío = máximo autorizado (${formatPct(maxDesc)}%)` : 'Vacío = máximo autorizado'} />
+        <p className="mt-1 text-[11px] text-slate-500">Puedes aplicar menos que el máximo; nunca más. No se combinan descuentos.</p>
+      </div>
+
+      {/* ───── Vista previa viva ───── */}
+      {p && (
+        <Card className="p-3.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Vista previa</div>
+          {p.ok ? (
+            <>
+              <Fila k="Precio de lista" v={`US$ ${formatMoney(p.precioLista)}`} />
+              <Fila k={`Descuento ${formatPct(p.descuentoAplicadoPct)}%`} v={`− US$ ${formatMoney(p.ahorro)}`} tono="ok" />
+              <Fila k="Precio final" v={`US$ ${formatMoney(p.precioFinal)}`} fuerte />
+              {credito && <Fila k={`Inicial (${formatPct(p.inicialPct)}%)`} v={`US$ ${formatMoney(p.inicialMonto)}`} />}
+              {c.inicialPct === '' && c.inicialMonto === '' && credito && (
+                <p className="text-[11px] text-slate-500 mt-1">Con la inicial mínima del 2%. Ingresa la inicial real del cliente.</p>
+              )}
+            </>
+          ) : mostrarErrorPreview ? (
+            <Aviso tono="err" icono={<AlertCircle className="w-4 h-4" />}>{p.errors[0]}</Aviso>
+          ) : (
+            <p className="text-sm text-slate-500">Completa la inicial para ver el precio.</p>
+          )}
+        </Card>
+      )}
+
+      {c.errores.length > 0 && (
+        <Aviso tono="err" icono={<AlertCircle className="w-4 h-4" />}>
+          <ul className="list-disc pl-4 space-y-0.5">{c.errores.map((e) => <li key={e}>{e}</li>)}</ul>
+        </Aviso>
+      )}
+
+      <BotonPrimario type="submit" className="w-full h-14 text-base">
+        <Calculator className="w-5 h-5" /> Cotizar
+      </BotonPrimario>
+    </form>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// domain/quotation/messages.ts
+// ══════════════════════════════════════════════════════════════════════
+const lineaCategoria = (q: Quotation) =>
+  q.input.categoria && q.input.categoria !== 'ESTÁNDAR' ? `🏷️ *Categoría:* ${q.input.categoria}\n` : '';
+
+/** Texto de WhatsApp / copiado. Usa EXCLUSIVAMENTE los valores del objeto Quotation. */
+export function whatsappText(q: Quotation): string {
+  const i = q.input;
+  const p = q.precio;
+  const destinatario = i.cliente.trim() ? `*${i.cliente.trim()}*` : '*[Nombre_Cliente]*';
+  const saludo = `Hola ${destinatario}, te comparto tu cotización con los beneficios de nuestra *Campaña de Descuentos*:\n\n`;
+  const encabezado =
+    `📍 *Proyecto:* ${p.projectId ?? i.proyecto}\n` +
+    `📐 *Ubicación:* UV ${i.uv || '-'} | MZN ${i.mzn || '-'} | Lote ${i.lote || '-'} (${i.superficie} m²)\n` +
+    lineaCategoria(q) +
+    `💎 *Precio de lista:* US$ ${formatMoney(p.precioLista)}\n` +
+    (i.ubicacionUrl ? `🗺️ *Ubicación en el mapa:* ${i.ubicacionUrl}\n` : '') +
+    `\n`;
+  const descuento =
+    p.descuentoAplicadoPct > 0
+      ? `🎁 *Descuento (${formatPct(p.descuentoAplicadoPct)}%):* -US$ ${formatMoney(p.ahorro)}\n`
+      : `ℹ️ *Sin descuento de campaña para esta cotización.*\n`;
+  const pie =
+    `\n📅 *Cotización del ${fechaLegible(q.fechaCotizacion)}* · TC referencial Bs ${q.tc.toFixed(2)} (autorizado el ${fechaLegible(q.tcFechaAutorizacion)})\n` +
+    `_${AVISO_BS}_\n` +
+    `_Precios y condiciones sujetos a disponibilidad del lote y a la vigencia de la campaña._`;
+
+  if (i.modalidad === 'contado') {
+    return (
+      saludo + encabezado +
+      `🔥 *MODALIDAD: CONTADO / LIQUIDACIÓN${i.diasLiquidacion > 0 ? ` EN ${i.diasLiquidacion} DÍAS` : ''}*\n` +
+      descuento +
+      `✅ *Valor Final de Inversión:* *US$ ${formatMoney(p.precioFinal)}*\n` +
+      `💵 *Referencia en bolivianos:* Bs ${formatMoney(p.precioFinalBs)}\n` +
+      pie
+    );
+  }
+
+  const c = q.cuota!;
+  return (
+    saludo + encabezado +
+    `💳 *INVERSIÓN A CRÉDITO DIRECTO (SIN BANCOS)*\n` +
+    descuento +
+    `✅ *Valor Final del Terreno:* *US$ ${formatMoney(p.precioFinal)}* (Bs ${formatMoney(p.precioFinalBs)})\n\n` +
+    `📊 *Plan de Financiamiento (${q.plazo} ${q.plazo === 1 ? 'año' : 'años'}):*\n` +
+    `🔹 *Cuota Inicial:* *US$ ${formatMoney(p.inicialMonto)}* (${formatPct(p.inicialPct)}%) · Bs ${formatMoney(p.inicialMontoBs)}\n` +
+    `🔹 *Cuota Mensual Fija:* *US$ ${formatMoney(c.cuota)}* · Bs ${formatMoney(q.cuotaBs)} (ref.)\n` +
+    `🔹 *Saldo financiado:* US$ ${formatMoney(p.saldoFinanciar)}\n` +
+    pie
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/quotation/QuoteResult.tsx
+// ══════════════════════════════════════════════════════════════════════
+function QuoteResult({ q, onAviso }: { q: Quotation; onAviso: (m: string) => void }) {
+  const [verCronograma, setVerCronograma] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  const p = q.precio;
+  const credito = q.input.modalidad === 'credito';
+
+  const enviarWhatsApp = () =>
+    window.open(`https://wa.me/?text=${encodeURIComponent(whatsappText(q))}`, '_blank', 'noopener,noreferrer');
+
+  const copiar = async () => {
+    const texto = whatsappText(q);
+    try {
+      if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(texto);
+      else {
+        const f = document.createElement('textarea');
+        f.value = texto;
+        f.style.position = 'fixed';
+        f.style.left = '-9999px';
+        document.body.appendChild(f);
+        try {
+          f.select();
+          if (!document.execCommand('copy')) throw new Error('copy');
+        } finally {
+          f.remove();
+        }
+      }
+      setCopiado(true);
+      onAviso('✅ Cotización copiada al portapapeles.');
+    } catch {
+      onAviso('⚠️ No se pudo copiar. Usa el botón de WhatsApp.');
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="flex items-center gap-2 text-lg font-extrabold text-[#07162a]">
+            <ShieldCheck className="w-5 h-5 text-[#2f6bff]" /> Propuesta de inversión
+          </h3>
+          <span className="num text-[11px] font-bold text-slate-400">{q.id}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          <Badge tono="info">{p.campaignLabel}</Badge>
+          {q.input.origenDatos === 'manual' && <Badge tono="warn">Datos manuales · no verificados</Badge>}
+          {q.input.operacionEspecial && <Badge tono="err">Operación especial</Badge>}
+          {q.tcModificadoManualmente && <Badge tono="warn">TC modificado</Badge>}
+        </div>
+
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 mb-3">
+          <div className="text-sm font-extrabold text-[#07162a]">{p.projectId ?? q.input.proyecto}</div>
+          <div className="text-xs text-slate-600 mt-0.5">
+            UV {q.input.uv || '-'} · MZN {q.input.mzn || '-'} · Lote {q.input.lote || '-'} · {q.input.superficie} m²
+            {q.input.categoria && q.input.categoria !== 'ESTÁNDAR' ? ` · ${q.input.categoria}` : ''}
+          </div>
+        </div>
+
+        <Fila k="Precio de lista" v={`US$ ${formatMoney(p.precioLista)}`} />
+        <Fila k={`Descuento aplicado (${formatPct(p.descuentoAplicadoPct)}%)${p.descuentoMaximoPct > p.descuentoAplicadoPct ? ` · máx. ${formatPct(p.descuentoMaximoPct)}%` : ''}`} v={`− US$ ${formatMoney(p.ahorro)}`} tono="ok" />
+        <div className="my-2 rounded-xl bg-[#07162a] text-white p-4">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            {credito ? 'Valor final del terreno' : 'Valor final de inversión'}
+          </div>
+          <div className="num text-3xl font-extrabold tracking-tight mt-0.5">US$ {formatMoney(p.precioFinal)}</div>
+          <div className="num text-sm text-sky-200 mt-0.5">Ref.: Bs {formatMoney(p.precioFinalBs)}</div>
+        </div>
+        {p.ahorro > 0 && <div className="text-sm font-bold text-emerald-700 text-center">Ahorras US$ {formatMoney(p.ahorro)}</div>}
+      </Card>
+
+      {credito && q.cuota && (
+        <Card className="p-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-sky-50 border border-sky-200 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Cuota inicial</div>
+              <div className="num text-xl whitespace-nowrap font-extrabold text-[#07162a]">US$ {formatMoney(p.inicialMonto)}</div>
+              <div className="num text-xs text-slate-600">{formatPct(p.inicialPct)}% · Bs {formatMoney(p.inicialMontoBs)}</div>
+            </div>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Cuota mensual · {q.plazo} {q.plazo === 1 ? 'año' : 'años'}</div>
+              <div className="num text-xl whitespace-nowrap font-extrabold text-emerald-800">US$ {formatMoney(q.cuota.cuota)}</div>
+              <div className="num text-xs text-slate-600">Ref.: Bs {formatMoney(q.cuotaBs)}</div>
+            </div>
+          </div>
+          <div className="mt-3">
+            <Fila k="Saldo financiado" v={`US$ ${formatMoney(p.saldoFinanciar)}`} />
+            <Fila k="Cuota = capital + interés" v={`US$ ${formatMoney(q.cuota.pagoPuro)}`} />
+            <Fila k="Seguro mensual" v={`US$ ${formatMoney(q.cuota.seguro)}`} />
+          </div>
+        </Card>
+      )}
+
+      {!credito && (
+        <Card className="p-4">
+          <Fila k="Total referencial en bolivianos" v={`Bs ${formatMoney(p.precioFinalBs)}`} fuerte />
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+            Equivale a aplicar el {formatPct(p.descuentoAplicadoPct)}% sobre el TC (Bs {p.tcEquivalente.toFixed(2)} por US$ sobre el precio de lista).
+            Es la misma ventaja expresada de otra forma; no se suma al descuento en dólares.
+          </p>
+        </Card>
+      )}
+
+      <Aviso tono="info">
+        <div className="font-bold">TC Bs {q.tc.toFixed(2)} / US$ 1 · cotizado el {fechaLegible(q.fechaCotizacion)}</div>
+        <div className="text-[12px] opacity-90">TC autorizado el {fechaLegible(q.tcFechaAutorizacion)}. {AVISO_BS}</div>
+      </Aviso>
+
+      {q.advertencias.map((a) => (
+        <Aviso key={a} tono="warn" icono={<AlertCircle className="w-4 h-4" />}>{a}</Aviso>
+      ))}
+
+      {credito && (
+        <>
+          <Card className="overflow-hidden">
+            <button type="button" onClick={() => setVerCronograma((v) => !v)} aria-expanded={verCronograma}
+              className="w-full flex items-center justify-between gap-2 p-3.5 text-left">
+              <span className="flex items-center gap-2 font-bold text-[#07162a] text-sm">
+                <Calendar className="w-4 h-4 text-[#2f6bff]" /> Cronograma de pagos ({q.cronograma.length} cuotas)
+              </span>
+              <ChevronDown className={`w-5 h-5 text-slate-500 transition-transform ${verCronograma ? 'rotate-180' : ''}`} />
+            </button>
+            {verCronograma && (
+              <div className="max-h-72 overflow-y-auto scroll-contain border-t border-slate-200">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-slate-100 text-slate-500 uppercase tracking-wider text-[10px]">
+                    <tr><th className="p-2.5 text-left">Cuota</th><th className="p-2.5 text-left">Mes</th><th className="p-2.5 text-right">US$</th></tr>
+                  </thead>
+                  <tbody className="num">
+                    {q.cronograma.map((r) => (
+                      <tr key={r.nro} className="border-t border-slate-100">
+                        <td className="p-2.5 text-slate-500">#{r.nro}</td>
+                        <td className="p-2.5">{r.mesLabel}</td>
+                        <td className="p-2.5 text-right font-bold">{formatMoney(r.cuotaUsd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-3.5">
+            <div className="text-sm font-bold text-[#07162a] mb-2">Comparativa de plazos (mismo saldo)</div>
+            <div className="max-h-64 overflow-y-auto scroll-contain">
+              <table className="w-full text-sm num">
+                <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr><th className="text-left py-1">Plazo</th><th className="text-right py-1">US$/mes</th><th className="text-right py-1">Bs ref.</th></tr>
+                </thead>
+                <tbody>
+                  {q.plazos.map((r) => (
+                    <tr key={r.anio} className={r.esActual ? 'bg-sky-50 font-extrabold text-[#07162a]' : 'text-slate-700'}>
+                      <td className="py-1.5 pl-1.5">{r.anio} {r.anio === 1 ? 'año' : 'años'}</td>
+                      <td className="py-1.5 text-right">{formatMoney(r.cuotaUsd)}</td>
+                      <td className="py-1.5 pr-1.5 text-right text-slate-500">{formatMoney(r.cuotaBs)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <BotonSecundario type="button" onClick={copiar}>
+          {copiado ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <FileText className="w-5 h-5" />} {copiado ? 'Copiado' : 'Copiar'}
+        </BotonSecundario>
+        <BotonSecundario type="button" onClick={() => window.print()}>
+          <Printer className="w-5 h-5" /> Imprimir / PDF
+        </BotonSecundario>
+        <button type="button" onClick={enviarWhatsApp}
+          className="col-span-2 h-12 rounded-xl bg-[#1fa855] text-white font-bold flex items-center justify-center gap-2">
+          <Send className="w-5 h-5" /> Enviar por WhatsApp
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/urban-intelligence/useAnchors.ts
+// ══════════════════════════════════════════════════════════════════════
+export type EstadoAnclas = 'cargando' | 'sin_datos' | 'ok' | 'error';
+
+/**
+ * Carga el catálogo de anclas del proyecto desde /anclas/<slug>.geojson.
+ * Si el archivo no existe (o el servidor responde con la página de la app) → "sin_datos":
+ * el sistema queda listo para recibir datos y NO muestra información ficticia.
+ */
+export function useAnchors(slug: string, centro: Coord | null) {
+  const [raw, setRaw] = useState<unknown>(null);
+  const [estado, setEstado] = useState<EstadoAnclas>('cargando');
+
+  useEffect(() => {
+    const ac = new AbortController();
+    setEstado('cargando');
+    setRaw(null);
+    (async () => {
+      try {
+        const res = await fetch(`/anclas/${encodeURIComponent(slug)}.geojson`, { signal: ac.signal });
+        if (!res.ok) return setEstado('sin_datos');
+        const txt = await res.text();
+        let json: unknown;
+        try {
+          json = JSON.parse(txt);
+        } catch {
+          return setEstado('sin_datos');
+        }
+        setRaw(json);
+        setEstado('ok');
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') setEstado('error');
+      }
+    })();
+    return () => ac.abort();
+  }, [slug]);
+
+  const validado = useMemo(
+    () => (raw && centro ? validarAnclas(raw, centro) : { anclas: [] as Ancla[], descartadas: [] }),
+    [raw, centro]
+  );
+  return { estado, anclas: validado.anclas, descartadas: validado.descartadas };
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// features/urban-intelligence/AnchorPanel.tsx
+// ══════════════════════════════════════════════════════════════════════
+interface Props_AnchorPanel {
+  estado: EstadoAnclas;
+  anclas: Ancla[];
+  descartadas: number;
+  mostrar: boolean;
+  onMostrar: (v: boolean) => void;
+  radioKm: number;
+  onRadio: (r: number) => void;
+  categorias: ReadonlySet<CategoriaAncla>;
+  onCategorias: (s: Set<CategoriaAncla>) => void;
+  seleccionada: string | null;
+  onSeleccionar: (id: string | null) => void;
+  conectadas: ReadonlySet<string>;
+  onConectar: (id: string) => void;
+  proyecto: string;
+}
+
+function AnchorPanel(p: Props_AnchorPanel) {
+  const visibles = useMemo(
+    () => filtrarAnclas(p.anclas, { radioKm: p.radioKm, categorias: p.categorias }),
+    [p.anclas, p.radioKm, p.categorias]
+  );
+  const presentes = useMemo(() => new Set(p.anclas.map((a) => a.categoria)), [p.anclas]);
+
+  const alternar = (c: CategoriaAncla) => {
+    const s = new Set(p.categorias);
+    if (s.has(c)) s.delete(c); else s.add(c);
+    p.onCategorias(s);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="flex items-center gap-2 text-base font-extrabold text-[#07162a]">
+          <MapPin className="w-5 h-5 text-[#22d3ee]" /> Entorno urbano
+        </h3>
+        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          Mostrar en mapa
+          <input type="checkbox" className="w-5 h-5 accent-sky-600" checked={p.mostrar} onChange={(e) => p.onMostrar(e.target.checked)} />
+        </label>
+      </div>
+
+      {p.estado === 'cargando' && <p className="text-sm text-slate-500">Cargando anclas…</p>}
+      {p.estado === 'error' && <Aviso tono="err">No se pudo leer el catálogo de anclas de {p.proyecto}. Reintenta más tarde.</Aviso>}
+      {p.estado === 'sin_datos' && (
+        <Aviso tono="info" icono={<Info className="w-4 h-4" />}>
+          <b>Sin catálogo verificado para {p.proyecto}.</b> No se muestran hospitales, vías ni proyectos hasta cargar datos con fuente y fecha de verificación
+          (ver <code>docs/ANCLAS-ESQUEMA.md</code>). No se inventan puntos ni tiempos.
+        </Aviso>
+      )}
+      {p.descartadas > 0 && (
+        <Aviso tono="warn">{p.descartadas} ancla(s) del archivo se descartaron por datos incompletos o inválidos (sin fuente, fecha o geometría válida).</Aviso>
+      )}
+
+      {p.anclas.length > 0 && (
+        <>
+          <div role="group" aria-label="Radio de análisis" className="grid grid-cols-4 gap-1.5">
+            {RADIOS_KM.map((r) => (
+              <button key={r} type="button" onClick={() => p.onRadio(r)} aria-pressed={p.radioKm === r}
+                className={`h-10 rounded-xl text-sm font-bold border ${p.radioKm === r ? 'bg-[#2f6bff] text-white border-[#2f6bff]' : 'bg-white text-slate-700 border-slate-300'}`}>
+                {r} km
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categorías">
+            {CATEGORIAS_ANCLA.filter((c) => presentes.has(c)).map((c) => {
+              const m = META_CATEGORIA[c];
+              const on = p.categorias.has(c);
+              return (
+                <button key={c} type="button" onClick={() => alternar(c)} aria-pressed={on}
+                  className={`h-9 rounded-full border px-3 text-xs font-bold flex items-center gap-1.5 ${on ? 'bg-white text-[#07162a] border-slate-400' : 'bg-slate-100 text-slate-400 border-slate-200'}`}>
+                  <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: m.color, opacity: on ? 1 : 0.4 }} />
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-slate-500">{visibles.length} de {p.anclas.length} anclas dentro de {p.radioKm} km. Distancias en línea recta (no por ruta).</p>
+
+          <ul className="space-y-2">
+            {visibles.map((a) => {
+              const m = META_CATEGORIA[a.categoria];
+              const sel = p.seleccionada === a.id;
+              return (
+                <li key={a.id}>
+                  <Card className={`p-3 ${sel ? 'ring-2 ring-[#2f6bff]' : ''}`}>
+                    <button type="button" onClick={() => p.onSeleccionar(sel ? null : a.id)} className="w-full text-left">
+                      <div className="flex items-start gap-2">
+                        <span className="mt-1 inline-block w-3 h-3 rounded-full shrink-0" style={{ background: m.color }} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[#07162a] text-sm truncate">{a.nombre}</span>
+                            <span className="num text-sm font-extrabold text-[#07162a] shrink-0">{formatearDistancia(a.distanciaM)}</span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap gap-1.5 items-center">
+                            <span className="text-[11px] text-slate-500">{m.label}</span>
+                            <Badge tono={a.estado === 'existente' ? 'ok' : 'warn'}>{META_ESTADO[a.estado].label}</Badge>
+                            <span className="text-[11px] text-slate-400">{a.tipoDistancia === 'ruta' ? 'por ruta' : 'línea recta'}</span>
+                            {a.tiempoMin !== null && <span className="text-[11px] text-slate-500 num">{Math.round(a.tiempoMin)} min</span>}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                    {sel && (
+                      <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-1">
+                        {a.descripcion && <p>{a.descripcion}</p>}
+                        <p>
+                          Fuente: {a.urlFuente ? <a href={a.urlFuente} target="_blank" rel="noopener noreferrer" className="text-[#2f6bff] underline">{a.fuente}</a> : a.fuente}
+                          {' · '}verificado el {fechaLegible(a.fechaVerificacion)}
+                        </p>
+                        {a.estado !== 'existente' && <p className="text-amber-700 font-semibold">No existe aún: figura como {META_ESTADO[a.estado].label.toLowerCase()}.</p>}
+                        <button type="button" onClick={() => p.onConectar(a.id)}
+                          className={`mt-1 h-9 px-3 rounded-lg border text-xs font-bold flex items-center gap-1.5 ${p.conectadas.has(a.id) ? 'bg-sky-50 border-sky-300 text-sky-800' : 'bg-white border-slate-300 text-slate-700'}`}>
+                          <Link2 className="w-3.5 h-3.5" /> {p.conectadas.has(a.id) ? 'Quitar conexión' : 'Conectar con el proyecto'}
+                        </button>
+                      </div>
+                    )}
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        Información referencial de entorno. No constituye promesa de rentabilidad, valorización ni plazos de obras futuras.
+      </p>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// hooks/useMediaQuery.ts
+// ══════════════════════════════════════════════════════════════════════
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => (typeof window !== 'undefined' ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// App.tsx
+// ══════════════════════════════════════════════════════════════════════
+type Pestana = 'cotizar' | 'buscar' | 'entorno';
+const TODAS = new Set<CategoriaAncla>(CATEGORIAS_ANCLA);
+
+export default function App() {
+  const [rol, setRol] = useState<Rol | null>(null);
+  return (
+    <>
+      <EstilosGlobales />
+      {rol ? <Principal rol={rol} onSalir={() => { cerrarSesion(rol); setRol(null); }} /> : <LoginScreen onLogin={setRol} />}
+    </>
+  );
+}
+
+function Principal({ rol, onSalir }: { rol: Rol; onSalir: () => void }) {
+  const c = useCotizador(rol);
+  const escritorio = useMediaQuery('(min-width: 1024px)');
+  const [pestana, setPestana] = useState<Pestana>('cotizar');
+  const [snap, setSnap] = useState<Snap>('half');
+  const [aviso, setAviso] = useState('');
+  const [centro, setCentro] = useState<Coord | null>(null);
+  const [mostrarAnclas, setMostrarAnclas] = useState(true);
+  const [radioKm, setRadioKm] = useState(3);
+  const [categorias, setCategorias] = useState<Set<CategoriaAncla>>(new Set(TODAS));
+  const [anclaSel, setAnclaSel] = useState<string | null>(null);
+  const [conectadas, setConectadas] = useState<Set<string>>(new Set());
+  const [pendiente, setPendiente] = useState<{ opcion: string; loteId: string } | null>(null);
+  const resultadoRef = useRef<HTMLDivElement>(null);
+
+  const nombreProyecto = c.proyecto === 'OTRO' ? c.proyectoPersonalizado : c.proyecto;
+  const slug = useMemo(() => archivoPlano(c.canon ?? nombreProyecto).replace(/\.geojson$/i, ''), [c.canon, nombreProyecto]);
+  const anclas = useAnchors(slug, centro);
+
+  // Al cambiar de proyecto se limpian selecciones propias del entorno.
+  useEffect(() => {
+    setAnclaSel(null);
+    setConectadas(new Set());
+    setCentro(null);
+  }, [c.canon]);
+
+  const aviso$ = useCallback((m: string) => setAviso(m), []);
+  const cerrarAviso = useCallback(() => setAviso(''), []);
+
+  const elegirLoteMapa = useCallback((l: LoteData) => {
+    c.seleccionarLote(l);
+    setPestana('cotizar');
+    setSnap((s) => (s === 'peek' ? 'half' : s));
+  }, [c]);
+
+  // Selección desde el buscador: si es de otro proyecto, se cambia y se selecciona cuando cargue.
+  const elegirDeBusqueda = useCallback((x: Candidato) => {
+    setPestana('cotizar');
+    setSnap('half');
+    if (x.opcion === c.proyecto && c.lotesProyecto.some((l) => l.id === x.lote.id)) {
+      c.seleccionarLote(x.lote);
+      return;
+    }
+    if (x.opcion !== c.proyecto) {
+      c.setProyecto(x.opcion);
+    }
+    setPendiente({ opcion: x.opcion, loteId: x.lote.id });
+  }, [c]);
+
+  useEffect(() => {
+    if (!pendiente || c.proyecto !== pendiente.opcion) return;
+    const l = c.lotesProyecto.find((x) => x.id === pendiente.loteId);
+    if (l) {
+      c.seleccionarLote(l);
+      setPendiente(null);
+    } else if (c.inv.estado === 'listo' || c.inv.estado === 'error') {
+      setPendiente(null);
+      setAviso('No se encontró el lote en el inventario actualizado.');
+    }
+  }, [pendiente, c]);
+
+  const alCotizar = () => {
+    const r = c.cotizar();
+    if (!r.ok) {
+      setAviso(r.mensaje ?? 'Revisa los datos.');
+      return;
+    }
+    setSnap('full');
+    requestAnimationFrame(() => resultadoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const conectar = (id: string) =>
+    setConectadas((prev) => {
+      const s = new Set(prev);
+      if (s.has(id)) s.delete(id); else s.add(id);
+      return s;
+    });
+
+  const esDisponible = useCallback((e: string) => /^(LIBRE|DISPONIBLE)$/i.test(e.trim()), []);
+
+  const salir = onSalir;
+
+  const contenido = (
+    <div className="space-y-4 py-1">
+      {pestana === 'cotizar' && (
+        <>
+          <LoteCard c={c} onVerMapa={() => setSnap('peek')} />
+          <QuoteForm c={c} onCotizar={alCotizar} mostrarSelectorProyecto={!escritorio} />
+          <div ref={resultadoRef}>
+            {c.quotation ? <QuoteResult q={c.quotation} onAviso={aviso$} /> : null}
+          </div>
+        </>
+      )}
+      {pestana === 'buscar' && (
+        <Suspense fallback={<Cargando />}>
+          <SearchPanel c={c} onElegir={elegirDeBusqueda} />
+        </Suspense>
+      )}
+      {pestana === 'entorno' && (
+        <AnchorPanel
+          estado={anclas.estado} anclas={anclas.anclas} descartadas={anclas.descartadas.length}
+          mostrar={mostrarAnclas} onMostrar={setMostrarAnclas}
+          radioKm={radioKm} onRadio={setRadioKm}
+          categorias={categorias} onCategorias={setCategorias}
+          seleccionada={anclaSel} onSeleccionar={setAnclaSel}
+          conectadas={conectadas} onConectar={conectar}
+          proyecto={nombreProyecto}
+        />
+      )}
+    </div>
+  );
+
+  const pestanas = (
+    <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-200/70" role="tablist" aria-label="Secciones">
+      {([
+        ['cotizar', 'Cotizar', Calculator],
+        ['buscar', 'Buscar', Search],
+        ['entorno', 'Entorno', Compass]
+      ] as const).map(([id, label, Icono]) => (
+        <button key={id} type="button" role="tab" aria-selected={pestana === id}
+          onClick={() => { setPestana(id); setSnap((s) => (s === 'peek' ? 'half' : s)); }}
+          className={`h-10 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 ${pestana === id ? 'bg-white text-[#07162a] shadow-sm' : 'text-slate-600'}`}>
+          <Icono className="w-4 h-4" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Un único MapView para ambos diseños: solo cambia el espacio que le deja el panel.
+  const mapa = (
+    <div className={`absolute inset-0 ${escritorio ? 'right-[440px]' : ''}`}>
+      <Suspense fallback={<div className="absolute inset-0 bg-[#050d18] flex items-center justify-center"><Cargando oscuro /></div>}>
+        <MapView
+          proyecto={c.canon ?? nombreProyecto}
+          lotes={c.lotesProyecto}
+          esDisponible={esDisponible}
+          loteSeleccionadoId={c.loteActual?.id ?? null}
+          onSeleccionarLote={elegirLoteMapa}
+          onAviso={aviso$}
+          onCentro={setCentro}
+          anclas={anclas.anclas}
+          mostrarAnclas={mostrarAnclas}
+          onToggleAnclas={() => setMostrarAnclas((v) => !v)}
+          radioKm={radioKm}
+          anclaSeleccionadaId={anclaSel}
+          anclasConectadas={conectadas}
+          onSeleccionarAncla={(id) => { setAnclaSel(id); if (id) { setPestana('entorno'); setSnap((s) => (s === 'peek' ? 'half' : s)); } }}
+          className="h-full w-full"
+        />
+      </Suspense>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col h-dvh bg-[#050d18] overflow-hidden">
+      <Header
+        rol={rol}
+        tcInput={c.tcInput}
+        onTc={c.setTcInput}
+        onSalir={salir}
+        selector={<ProjectSelector c={c} compacto />}
+      />
+      <Toast mensaje={aviso} onCerrar={cerrarAviso} />
+      <main className="relative flex-1 min-h-0">
+        {mapa}
+        {escritorio ? (
+          <aside className="absolute inset-y-0 right-0 w-[440px] flex flex-col bg-slate-50 border-l border-slate-300" aria-label="Panel comercial">
+            <div className="shrink-0 p-3 pb-2">{pestanas}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto scroll-contain px-3 pb-6">{contenido}</div>
+          </aside>
+        ) : (
+          <BottomSheet snap={snap} onSnap={setSnap} barra={pestanas}>
+            {contenido}
+          </BottomSheet>
+        )}
+      </main>
+      {c.quotation && <PrintSheet q={c.quotation} />}
+    </div>
+  );
+}
+
+function Cargando({ oscuro }: { oscuro?: boolean }) {
+  return (
+    <div className={`flex items-center justify-center gap-2 py-6 text-sm font-semibold ${oscuro ? 'text-slate-300' : 'text-slate-500'}`}>
+      <Loader2 className="w-4 h-4 animate-spin" /> Cargando…
     </div>
   );
 }
