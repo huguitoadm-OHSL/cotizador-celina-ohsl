@@ -1643,9 +1643,9 @@ export function Esqueleto({ className = '' }: { className?: string }) {
 /** Tipo de cambio comercial autorizado. */
 export const TIPO_DE_CAMBIO = {
   /** Bolivianos por 1 USD. */
-  valor: 11.67,
+  valor: 11.68,
   /** Fecha REAL de autorización (no se presenta como "hoy"). */
-  fechaAutorizacion: '2026-12-23',
+  fechaAutorizacion: '2026-12-25',
   /** Días tras la autorización a partir de los cuales se advierte actualizar. */
   diasAntesDeAdvertir: 2
 } as const;
