@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════════════════
-// CELINA QUANTUM 4.2 · GEO & INVENTORY REFACTOR — archivo único (reemplaza src/App.tsx)
+// CELINA QUANTUM 4.3 · CRM COLOR ALIGNMENT — archivo único (reemplaza src/App.tsx)
 // Refactor 29/12/2026 sobre el archivo recibido. Integración/build final pendiente en el repositorio original.
 //
 // Dependencias: las mismas de v3.0/4.0 (react, react-map-gl 7 /maplibre, maplibre-gl 4, lucide-react, Tailwind).
@@ -165,11 +165,13 @@ export const C = {
   geo: '#2AA9BA',
   geoSuave: '#7DD3DD',
   esmeralda: '#059669',
-  esmeraldaMapa: '#00D68F',
-  ambar: '#FFB020',
-  gris: '#AAB8CF',
-  estadoOtro: '#C084FC',
-  seleccionMapa: '#167DFF'
+  // Rellenos inspirados en los estados del CRM compartido por el propietario.
+  esmeraldaMapa: '#7BCB83',
+  ambar: '#F5A341',
+  bloqueadoMapa: '#F48F87',
+  vendidoMapa: '#8FADEC',
+  estadoOtro: '#A7AAB4',
+  seleccionMapa: '#17519D'
 } as const;
 
 export const FUENTE_UI = '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -698,19 +700,22 @@ export function ubicarManzano(a: AnalisisPlano, uv: string, mzn: string): Coord 
   return a.manzanos.get(`${a.tieneUv ? normCodigo(uv) : ''}|${m}`) ?? null;
 }
 
-export type EstadoVisualPlano = 'disponible' | 'reservado' | 'vendido' | 'otro' | 'sin_vincular';
+export type EstadoVisualPlano = 'disponible' | 'reservado' | 'bloqueado' | 'vendido' | 'otro' | 'sin_vincular';
 
 export function estadoVisual(estado: string): EstadoVisualPlano {
   const e = normalizarEstado(estado);
   if (e === 'LIBRE' || e === 'DISPONIBLE') return 'disponible';
-  if (/RESERV|BLOQUE|SEPARAD|PROMESA/.test(e)) return 'reservado';
-  if (/VENDID|ADJUDIC|ENTREGAD|OCUPAD/.test(e)) return 'vendido';
+  if (['RESERVADO', 'RESERVADA', 'RESERVA'].includes(e)) return 'reservado';
+  if (['BLOQUEADO', 'BLOQUEADA', 'BLOQUEO'].includes(e)) return 'bloqueado';
+  if (['VENDIDO', 'VENDIDA'].includes(e)) return 'vendido';
+  // Estados no documentados, negados o ambiguos no se convierten en estados CRM.
+  // Incorporar otros alias solo después de confirmarlos con el contrato autorizado.
   return 'otro';
 }
 
 /**
  * Vincula polígonos con inventario (coincidencia única). Los asesores solo ven el verde de disponibles:
- * los estados reservado/vendido se muestran únicamente a usuarios autorizados.
+ * los estados reservado/bloqueado/vendido se muestran únicamente a usuarios autorizados.
  */
 export function vincularPoligonos(pol: GeoJSON.FeatureCollection, lotes: LoteData[], esAdmin: boolean, seleccionado: string | null) {
   let vinculados = 0;
@@ -1102,9 +1107,10 @@ function MapViewBase(p: MapViewProps) {
       {vinculado ? (
         <>
           {p.inventarioReferencial && <div className="text-[#FFD88A] text-[11px] font-semibold">Estados referenciales · no en vivo</div>}
-          <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.esmeraldaMapa }} />Disponible</div>
-          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.ambar }} />Reservado o bloqueado</div>}
-          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.gris }} />Vendido</div>}
+          <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.esmeraldaMapa }} />Libre / disponible</div>
+          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.ambar }} />Reservado</div>}
+          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.bloqueadoMapa }} />Bloqueado</div>}
+          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.vendidoMapa }} />Vendido</div>}
           {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.estadoOtro }} />Estado no confirmado / otro</div>}
           <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.seleccionMapa }} />Seleccionado</div>
         </>
@@ -1188,13 +1194,13 @@ function MapViewBase(p: MapViewProps) {
               <Source id="poligonos" type="geojson" data={poligonos.fc}>
                 <Layer id="poligonos-relleno" type="fill" minzoom={14.5} paint={{
                   'fill-color': ['case', ['get', '_sel'], C.seleccionMapa,
-                    ['match', ['get', '_vis'], 'disponible', C.esmeraldaMapa, 'reservado', C.ambar, 'vendido', C.gris, 'otro', C.estadoOtro, sobreSat ? C.blanco : C.noche]],
-                  'fill-opacity': ['case', ['get', '_sel'], 0.96, ['==', ['get', '_vis'], 'sin_vincular'], 0.025, intensidadPlano === 'viva' ? 0.88 : 0.60]
+                    ['match', ['get', '_vis'], 'disponible', C.esmeraldaMapa, 'reservado', C.ambar, 'bloqueado', C.bloqueadoMapa, 'vendido', C.vendidoMapa, 'otro', C.estadoOtro, sobreSat ? C.blanco : C.noche]],
+                  'fill-opacity': ['case', ['get', '_sel'], 0.96, ['==', ['get', '_vis'], 'sin_vincular'], 0.025, intensidadPlano === 'viva' ? 0.98 : 0.68]
                 }} />
                 <Layer id="poligonos-borde" type="line" minzoom={15} paint={{
-                  'line-color': ['case', ['get', '_sel'], '#FFFFFF', ['==', ['get', '_vis'], 'sin_vincular'], tinta, sobreSat ? '#10283A' : '#334155'],
-                  'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['get', '_sel'], 2.5, 0.65], 18, ['case', ['get', '_sel'], 3.5, 1.1]],
-                  'line-opacity': ['case', ['get', '_sel'], 1, ['==', ['get', '_vis'], 'sin_vincular'], 0.42, 0.85]
+                  'line-color': ['case', ['get', '_sel'], '#FFFFFF', ['==', ['get', '_vis'], 'sin_vincular'], tinta, '#FFFFFF'],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['get', '_sel'], 2.5, 0.55], 18, ['case', ['get', '_sel'], 3.5, 1.0]],
+                  'line-opacity': ['case', ['get', '_sel'], 1, ['==', ['get', '_vis'], 'sin_vincular'], 0.42, 0.96]
                 }} />
               </Source>
             )}
@@ -1340,7 +1346,7 @@ function MapViewBase(p: MapViewProps) {
                 <input type="checkbox" className="w-4 h-4 accent-[#1769E0]" checked={verPlano} onChange={(e) => setVerPlano(e.target.checked)} />
               </label>
               <label className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
-                Colores intensos
+                Colores CRM (sólidos)
                 <input type="checkbox" className="w-4 h-4 accent-[#1769E0]" checked={intensidadPlano === 'viva'} onChange={(e) => setIntensidadPlano(e.target.checked ? 'viva' : 'satelite')} />
               </label>
               <label className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
