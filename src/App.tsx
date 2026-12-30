@@ -1,6 +1,6 @@
 // ════════════════════════════════════════════════════════════════════════════
-// CELINA QUANTUM 4.1 · SIGNATURE EXPERIENCE — archivo único (reemplaza src/App.tsx)
-// Generado el 18/12/2026 desde la versión modular, verificada con TypeScript, build, pruebas y navegador.
+// CELINA QUANTUM 4.2 · GEO & INVENTORY REFACTOR — archivo único (reemplaza src/App.tsx)
+// Refactor 29/12/2026 sobre el archivo recibido. Integración/build final pendiente en el repositorio original.
 //
 // Dependencias: las mismas de v3.0/4.0 (react, react-map-gl 7 /maplibre, maplibre-gl 4, lucide-react, Tailwind).
 // Conserva: API simulador.data-gc.net, /lotes.json (+ respaldo GitHub) y los planos GeoJSON de public/.
@@ -22,7 +22,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // ══════════════════════════════════════════════════════════════════════
 // Entorno (funciona aunque el repositorio no tenga vite-env.d.ts)
 // ══════════════════════════════════════════════════════════════════════
-const ENV: { VITE_AUTH_MODE?: string; VITE_AUDIT_ENDPOINT?: string } =
+const ENV: { VITE_AUTH_MODE?: string; VITE_AUDIT_ENDPOINT?: string; VITE_INVENTORY_API_BASE?: string; VITE_API_LOTES_SOLO_LIBRES?: string } =
   ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
 
 // ══════════════════════════════════════════════════════════════════════
@@ -165,9 +165,11 @@ export const C = {
   geo: '#2AA9BA',
   geoSuave: '#7DD3DD',
   esmeralda: '#059669',
-  esmeraldaMapa: '#34B27B',
-  ambar: '#D9922E',
-  gris: '#9AA6B5'
+  esmeraldaMapa: '#00D68F',
+  ambar: '#FFB020',
+  gris: '#AAB8CF',
+  estadoOtro: '#C084FC',
+  seleccionMapa: '#167DFF'
 } as const;
 
 export const FUENTE_UI = '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -230,15 +232,16 @@ const norm = (v: unknown): string => {
 };
 
 const CLAVES = {
-  uv: ['uv', 'unidad', 'unidadvecinal'],
-  mzn: ['mzn', 'mz', 'manzano', 'manzana'],
-  lote: ['lote', 'lot', 'nrolote', 'nlote', 'nro_lote']
+  uv: ['uv', 'unidad', 'unidadvecinal', 'unidad_vecinal', 'u_v'],
+  mzn: ['mzn', 'mz', 'manzano', 'manzana', 'nro_manzano'],
+  lote: ['lote', 'lot', 'nrolote', 'nlote', 'nro_lote', 'numero_lote']
 };
+const campoNormalizado = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const TEXTO = ['name', 'text', 'descripcion', 'label', 'etiqueta'];
 
 const buscar = (props: Record<string, unknown>, claves: string[]): string | undefined => {
   for (const [k, v] of Object.entries(props)) {
-    if (claves.includes(k.trim().toLowerCase()) && String(v ?? '').trim() !== '') return norm(v);
+    if (claves.some((c) => campoNormalizado(c) === campoNormalizado(k)) && String(v ?? '').trim() !== '') return norm(v);
   }
   return undefined;
 };
@@ -257,22 +260,29 @@ export function identidadDeFeature(props: Record<string, unknown> | null | undef
       const uv = /\bUV\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
       const mz = /\b(?:MZN|MZ|MANZANO|MANZANA)\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
       const lt = /\b(?:LOTE|LT)\s*[:.\-]?\s*([A-Z0-9]+)/.exec(t)?.[1];
-      if (lt) return { uv: uv && norm(uv), mzn: mz && norm(mz), lote: norm(lt) };
+      if (lt) {
+        if ((id.uv && uv && id.uv !== norm(uv)) || (id.mzn && mz && id.mzn !== norm(mz))) return null;
+        return { uv: id.uv ?? (uv && norm(uv)), mzn: id.mzn ?? (mz && norm(mz)), lote: norm(lt) };
+      }
     }
   }
   return id.lote ? id : null;
 }
 
 /** Devuelve el lote del inventario solo si la coincidencia es única e inequívoca. */
+/** Índice estricto: una clave ambigua nunca asigna estado ni precio a la geometría. */
+function indiceLotes(lotes: LoteData[]) {
+  const m = new Map<string, LoteData | null>();
+  const poner = (k: string, l: LoteData) => m.set(k, m.has(k) ? null : l);
+  for (const l of lotes) {
+    const u = norm(l.uv), z = norm(l.mzn), n = norm(l.lote);
+    for (const k of new Set([JSON.stringify([u,z,n]), JSON.stringify([u,'',n]), JSON.stringify(['',z,n]), JSON.stringify(['','',n])])) poner(k,l);
+  }
+  return (id: IdentidadLote | null): LoteData | null =>
+    id?.lote ? m.get(JSON.stringify([norm(id.uv), norm(id.mzn), norm(id.lote)])) ?? null : null;
+}
 export function emparejarLote(id: IdentidadLote | null, lotes: LoteData[]): LoteData | null {
-  if (!id?.lote) return null;
-  const c = lotes.filter(
-    (l) =>
-      norm(l.lote) === id.lote &&
-      (!id.uv || norm(l.uv) === id.uv) &&
-      (!id.mzn || norm(l.mzn) === id.mzn)
-  );
-  return c.length === 1 ? c[0] : null;
+  return indiceLotes(lotes)(id);
 }
 
 export type EstadoVisual = 'disponible' | 'no_disponible' | 'sin_vincular';
@@ -291,8 +301,9 @@ export function enriquecerPlano(
   loteSeleccionadoId: string | null
 ): PlanoEnriquecido {
   let d = 0, nd = 0, sv = 0;
+  const buscarLote = indiceLotes(lotes);
   const features = plano.features.map((f) => {
-    const lote = emparejarLote(identidadDeFeature(f.properties as Record<string, unknown>), lotes);
+    const lote = buscarLote(identidadDeFeature(f.properties as Record<string, unknown>));
     let _estado: EstadoVisual = 'sin_vincular';
     if (lote) _estado = esDisponible(lote.estado) ? 'disponible' : 'no_disponible';
     if (!lote) sv++; else if (_estado === 'disponible') d++; else nd++;
@@ -618,7 +629,7 @@ export function analizarPlano(fc: GeoJSON.FeatureCollection): AnalisisPlano {
     if (!b) continue;
     const cw = (b[1][0] - b[0][0]) / (ancho || 1);
     const ch = (b[1][1] - b[0][1]) / (alto || 1);
-    if (cw >= 0.92 && ch >= 0.92 && cw * ch > mejor) { mejor = cw * ch; perimetro = f; original = f; }
+    if (!identidadDeFeature(f.properties as Record<string, unknown>) && cw >= 0.92 && ch >= 0.92 && cw * ch > mejor) { mejor = cw * ch; perimetro = f; original = f; }
   }
   if (perimetro && esLinea(perimetro.geometry)) {
     const pol = anilloCerrado(perimetro.geometry);
@@ -690,7 +701,7 @@ export function ubicarManzano(a: AnalisisPlano, uv: string, mzn: string): Coord 
 export type EstadoVisualPlano = 'disponible' | 'reservado' | 'vendido' | 'otro' | 'sin_vincular';
 
 export function estadoVisual(estado: string): EstadoVisualPlano {
-  const e = String(estado ?? '').trim().toUpperCase();
+  const e = normalizarEstado(estado);
   if (e === 'LIBRE' || e === 'DISPONIBLE') return 'disponible';
   if (/RESERV|BLOQUE|SEPARAD|PROMESA/.test(e)) return 'reservado';
   if (/VENDID|ADJUDIC|ENTREGAD|OCUPAD/.test(e)) return 'vendido';
@@ -703,8 +714,9 @@ export function estadoVisual(estado: string): EstadoVisualPlano {
  */
 export function vincularPoligonos(pol: GeoJSON.FeatureCollection, lotes: LoteData[], esAdmin: boolean, seleccionado: string | null) {
   let vinculados = 0;
+  const buscarLote = indiceLotes(lotes);
   const features = pol.features.map((f) => {
-    const lote = emparejarLote(identidadDeFeature(f.properties as Record<string, unknown>), lotes);
+    const lote = buscarLote(identidadDeFeature(f.properties as Record<string, unknown>));
     let vis: EstadoVisualPlano = 'sin_vincular';
     if (lote) {
       vinculados++;
@@ -861,6 +873,7 @@ export interface MapViewProps {
   /** Lotes que el usuario puede ver/cotizar (buscador flotante). */
   lotesBusqueda: LoteData[];
   esAdmin: boolean;
+  inventarioReferencial?: boolean;
   loteSel: LoteData | null;
   onSeleccionarLote: (l: LoteData) => void;
   onAviso: (m: string) => void;
@@ -900,6 +913,7 @@ function MapViewBase(p: MapViewProps) {
   const [base, setBase] = useState<Base>('satelite');
   const [estiloFallo, setEstiloFallo] = useState(false);
   const [verPlano, setVerPlano] = useState(true);
+  const [intensidadPlano, setIntensidadPlano] = useState<'viva' | 'satelite'>('viva');
   const [vista3d, setVista3d] = useState(false);
   const [panelCapas, setPanelCapas] = useState(false);
   const [estadoPlano, setEstadoPlano] = useState<EstadoPlano>('cargando');
@@ -1053,7 +1067,7 @@ function MapViewBase(p: MapViewProps) {
       const id = (f.properties as { _loteId?: string })._loteId;
       const l = id ? p.lotesBusqueda.find((x) => x.id === id) : null;
       if (l) p.onSeleccionarLote(l);
-      else if (id) onAviso('Este lote no está disponible para cotizar.');
+      else onAviso(id ? 'Este lote no está disponible para cotizar.' : 'Geometría sin vínculo inequívoco al inventario.');
     }
   }, [p, onAviso]);
 
@@ -1087,10 +1101,12 @@ function MapViewBase(p: MapViewProps) {
       <div className="flex items-center gap-2"><span className="w-5 h-[3px] rounded bg-white" />Perímetro del proyecto</div>
       {vinculado ? (
         <>
+          {p.inventarioReferencial && <div className="text-[#FFD88A] text-[11px] font-semibold">Estados referenciales · no en vivo</div>}
           <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.esmeraldaMapa }} />Disponible</div>
           {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.ambar }} />Reservado o bloqueado</div>}
           {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.gris }} />Vendido</div>}
-          <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.azul }} />Seleccionado</div>
+          {p.esAdmin && <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.estadoOtro }} />Estado no confirmado / otro</div>}
+          <div className="flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-[4px]" style={{ background: C.seleccionMapa }} />Seleccionado</div>
         </>
       ) : (
         <div className="flex items-start gap-2"><span className="mt-1.5 w-5 h-px bg-white/70" /><span>Plano referencial<span className="block text-white/[0.55] text-[11px]">Sin vínculo exacto lote ↔ geometría: no se colorea la disponibilidad.</span></span></div>
@@ -1135,7 +1151,7 @@ function MapViewBase(p: MapViewProps) {
 
         {sobreSat && (
           <Source id="satelite" type="raster" tiles={SAT.tiles} tileSize={256} maxzoom={SAT.maxzoom} attribution={SAT.attribution}>
-            <Layer id="satelite-capa" type="raster" paint={{ 'raster-opacity': 1, 'raster-saturation': -0.12, 'raster-contrast': 0.04 }} />
+            <Layer id="satelite-capa" type="raster" paint={{ 'raster-opacity': 1, 'raster-saturation': 0.04, 'raster-contrast': 0.06 }} />
           </Source>
         )}
 
@@ -1171,14 +1187,14 @@ function MapViewBase(p: MapViewProps) {
             {poligonos && (
               <Source id="poligonos" type="geojson" data={poligonos.fc}>
                 <Layer id="poligonos-relleno" type="fill" minzoom={14.5} paint={{
-                  'fill-color': ['case', ['get', '_sel'], C.azul,
-                    ['match', ['get', '_vis'], 'disponible', C.esmeraldaMapa, 'reservado', C.ambar, 'vendido', C.gris, sobreSat ? C.blanco : C.noche]],
-                  'fill-opacity': ['case', ['get', '_sel'], 0.75, ['==', ['get', '_vis'], 'sin_vincular'], 0.05, 0.55]
+                  'fill-color': ['case', ['get', '_sel'], C.seleccionMapa,
+                    ['match', ['get', '_vis'], 'disponible', C.esmeraldaMapa, 'reservado', C.ambar, 'vendido', C.gris, 'otro', C.estadoOtro, sobreSat ? C.blanco : C.noche]],
+                  'fill-opacity': ['case', ['get', '_sel'], 0.96, ['==', ['get', '_vis'], 'sin_vincular'], 0.025, intensidadPlano === 'viva' ? 0.88 : 0.60]
                 }} />
                 <Layer id="poligonos-borde" type="line" minzoom={15} paint={{
-                  'line-color': ['case', ['get', '_sel'], C.blanco, tinta],
-                  'line-width': ['case', ['get', '_sel'], 2.2, 0.6],
-                  'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0.25, 17, 0.7]
+                  'line-color': ['case', ['get', '_sel'], '#FFFFFF', ['==', ['get', '_vis'], 'sin_vincular'], tinta, sobreSat ? '#10283A' : '#334155'],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['get', '_sel'], 2.5, 0.65], 18, ['case', ['get', '_sel'], 3.5, 1.1]],
+                  'line-opacity': ['case', ['get', '_sel'], 1, ['==', ['get', '_vis'], 'sin_vincular'], 0.42, 0.85]
                 }} />
               </Source>
             )}
@@ -1322,6 +1338,10 @@ function MapViewBase(p: MapViewProps) {
               <label className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
                 Plano del proyecto
                 <input type="checkbox" className="w-4 h-4 accent-[#1769E0]" checked={verPlano} onChange={(e) => setVerPlano(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
+                Colores intensos
+                <input type="checkbox" className="w-4 h-4 accent-[#1769E0]" checked={intensidadPlano === 'viva'} onChange={(e) => setIntensidadPlano(e.target.checked ? 'viva' : 'satelite')} />
               </label>
               <label className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
                 Vista inclinada (3D)
@@ -1838,7 +1858,9 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 // ══════════════════════════════════════════════════════════════════════
 // services/inventory.ts
 // ══════════════════════════════════════════════════════════════════════
-const API_BASE = 'https://simulador.data-gc.net/api';
+// Puede apuntar a un gateway HTTPS autorizado de la empresa o a una ruta del mismo origen.
+const API_BASE = (ENV.VITE_INVENTORY_API_BASE?.trim() || 'https://simulador.data-gc.net/api').replace(/\/+$/, '');
+const API_SOLO_LIBRES = ENV.VITE_API_LOTES_SOLO_LIBRES === 'true';
 const GITHUB_RAW =
   'https://raw.githubusercontent.com/huguitoadm-OHSL/cotizador-celina-ohsl/main/public/lotes.json';
 const EXCLUIDOS_LOCAL = ['CELINA 1', 'CELINA 2', 'PARAÍSO DEL NORTE'];
@@ -1851,7 +1873,7 @@ export const esCotizable = (estado: string): boolean =>
   (ESTADOS_COTIZABLES as readonly string[]).includes(normalizarEstado(estado));
 
 export const claveLote = (proyecto: string, uv: string, mzn: string, lote: string) =>
-  [proyecto, uv, mzn, lote].join('|');
+  [proyecto, norm(uv), norm(mzn), norm(lote)].join('|');
 
 // ───────────────────────── red ─────────────────────────
 class HttpError extends Error {
@@ -1860,58 +1882,77 @@ class HttpError extends Error {
   }
 }
 
+const abortado = () => new DOMException('Aborted', 'AbortError');
 const esperar = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => {
-      clearTimeout(t);
-      reject(new DOMException('Aborted', 'AbortError'));
-    });
+    if (signal?.aborted) { reject(abortado()); return; }
+    const cancelar = () => { clearTimeout(t); reject(abortado()); };
+    const t = setTimeout(() => { signal?.removeEventListener('abort', cancelar); resolve(); }, ms);
+    signal?.addEventListener('abort', cancelar, { once: true });
   });
 
 async function fetchJson(url: string, signal?: AbortSignal, reintentos = 1): Promise<unknown> {
   let ultimo: unknown;
   for (let intento = 0; intento <= reintentos; intento++) {
+    if (signal?.aborted) throw abortado();
+    const ac = new AbortController();
+    const cancelar = () => ac.abort();
+    signal?.addEventListener('abort', cancelar, { once: true });
+    const timer = setTimeout(cancelar, 8000);
     try {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}`);
-      return await res.json();
+      const res = await fetch(url, {
+        signal: ac.signal, cache: 'no-store', headers: { Accept: 'application/json' },
+        credentials: 'same-origin'
+      });
+      if (!res.ok) {
+        const msg = res.status === 401 || res.status === 403 ? 'Acceso no autorizado por el servidor' :
+          res.status === 404 ? 'Ruta no encontrada' : res.status === 429 ? 'Límite de solicitudes' : 'Error del servidor';
+        throw new HttpError(res.status, `HTTP ${res.status}: ${msg}`);
+      }
+      try { return await res.json(); }
+      catch { if (ac.signal.aborted) throw abortado(); throw new Error('Respuesta no JSON o JSON inválido'); }
     } catch (err) {
-      if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
-      ultimo = err;
-      const reintentable = !(err instanceof HttpError) || err.status >= 500;
+      if (signal?.aborted) throw abortado();
+      ultimo = ac.signal.aborted ? new Error('Tiempo de espera agotado (8 s)') :
+        err instanceof TypeError ? new Error('No se pudo contactar al servidor (red, CORS o TLS)') : err;
+      const reintentable = ac.signal.aborted || err instanceof TypeError || (err instanceof HttpError && err.status >= 500);
       if (!reintentable || intento === reintentos) break;
-      await esperar(600 * (intento + 1), signal);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancelar);
     }
+    await esperar(500 * (intento + 1), signal);
   }
   throw ultimo;
 }
 
 // ───────────────────────── mapeo y validación ─────────────────────────
+/** Alias exactos; no elegir cualquier campo con "precio" (puede ser total, contado o descuento). */
+function valorCampo(raw: Record<string, unknown>, ...aliases: string[]): unknown {
+  for (const alias of aliases) {
+    const k = Object.keys(raw).find((x) => campoNormalizado(x) === campoNormalizado(alias));
+    if (k && raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') return raw[k];
+  }
+  return undefined;
+}
+function estadoFila(raw: Record<string, unknown>) {
+  return normalizarEstado(valorCampo(raw, 'estado', 'estado_lote', 'status'));
+}
 function mapearLote(raw: Record<string, unknown>, canonico: string, desdeApi: boolean, estadoSiFalta = ''): LoteData | null {
-  const get = (k: string) => (desdeApi ? raw[k] : getSafeVal(raw, k));
-  const loteTxt = String(get('lote') ?? '').trim().toUpperCase();
-  if (!loteTxt) return null;
-  const uv = String(get('uv') ?? '').trim().toUpperCase() || 'SN';
-  const mznRaw = desdeApi ? raw.manzano : getSafeVal(raw, 'mzn');
-  const mzn = String(mznRaw ?? '').trim().toUpperCase() || (desdeApi ? 'SN' : '');
-  const keyPrecio = Object.keys(raw).find((k) => /prec|pric/i.test(k));
-  const precio = desdeApi ? extractNumber(keyPrecio ? raw[keyPrecio] : 0) : extractNumber(getSafeVal(raw, 'precio'));
-  const sup = desdeApi ? extractNumber(raw.mt2 || raw.superficie) : extractNumber(getSafeVal(raw, 'superficie'));
+  const get = (...k: string[]) => valorCampo(raw, ...k);
+  const loteTxt = norm(get('lote', 'nro_lote', 'numero_lote', 'lot'));
+  const uv = norm(get('uv', 'unidad_vecinal')) || 'SN';
+  const mzn = norm(get('manzano', 'mzn', 'mz', 'manzana')) || 'SN';
+  // El contrato heredado usa precio como US$/m². Cuando exista un campo explícito, tiene prioridad.
+  const precio = extractNumber(get('precio_m2', 'precio_por_m2', 'precio_mt2', 'price_m2', 'precio'));
+  const sup = extractNumber(get('mt2', 'superficie', 'superficie_m2', 'area_m2'));
+  if (!loteTxt || sup <= 0 || precio <= 0) return null;
   return {
-    id: claveLote(canonico, uv, mzn, loteTxt),
-    proyecto: canonico,
-    uv,
-    mzn,
-    lote: loteTxt,
-    superficie: sup,
-    precio,
-    // Estado ausente NO se rellena con "LIBRE" a ciegas (v3.0 sí lo hacía): queda vacío = no cotizable,
-    // salvo que la API lo respalde con su propio conteo (ver desdeApi → `estadoSiFalta`).
-    estado: String((desdeApi ? raw.estado : getSafeVal(raw, 'estado')) ?? '').trim().toUpperCase() || estadoSiFalta,
-    categoria:
-      String((desdeApi ? raw.categoria : getSafeVal(raw, 'categoria')) ?? '').trim().toUpperCase() || 'ESTÁNDAR',
-    vendedor: desdeApi ? 'API VIVA' : String(getSafeVal(raw, 'vendedor') || 'NO ASIGNADO').trim().toUpperCase(),
+    id: claveLote(canonico, uv, mzn, loteTxt), proyecto: canonico, uv, mzn, lote: loteTxt,
+    superficie: sup, precio,
+    estado: estadoFila(raw) || estadoSiFalta,
+    categoria: String(get('categoria') ?? '').trim().toUpperCase() || 'ESTÁNDAR',
+    vendedor: desdeApi ? 'API VIVA' : String(get('vendedor') || 'NO ASIGNADO').trim().toUpperCase(),
     api_cuota_inicial: extractNumber(get('cuota_inicial')),
     api_initial_tipo: String(get('initial_tipo') ?? ''),
     api_initial_pct: extractNumber(get('initial_pct')),
@@ -1920,34 +1961,52 @@ function mapearLote(raw: Record<string, unknown>, canonico: string, desdeApi: bo
 }
 
 function dedupe(lotes: LoteData[]): LoteData[] {
-  const vistos = new Set<string>();
-  return lotes.filter((l) => (vistos.has(l.id) ? false : (vistos.add(l.id), true)));
+  const vistos = new Map<string, LoteData>();
+  const ambiguos = new Set<string>();
+  for (const l of lotes) {
+    const previo = vistos.get(l.id);
+    if (!previo) vistos.set(l.id, l);
+    else if (JSON.stringify(previo) !== JSON.stringify(l)) ambiguos.add(l.id);
+  }
+  return [...vistos.values()].filter((l) => !ambiguos.has(l.id));
 }
 
 // ───────────────────────── caché ─────────────────────────
 const cacheProyecto = new Map<string, InventorySnapshot>(); // `${fuente}:${canonico}`
 let cacheLocal: { rows: Record<string, unknown>[]; fetchedAt: number; source: InventorySource } | null = null;
 let cacheProyectosApi: { data: Record<string, unknown>[]; fetchedAt: number } | null = null;
+let pausaCatalogo: { hasta: number; error: string } | null = null;
 
 const fresco = (t: number, ttl = INVENTARIO_TTL_MS) => Date.now() - t < ttl;
 
 export const inventarioDesactualizado = (s: InventorySnapshot, ahora = Date.now()): boolean =>
-  ahora - s.fetchedAt > INVENTARIO_STALE_MS;
+  s.source !== 'api' || ahora - s.fetchedAt > INVENTARIO_STALE_MS;
 
 export function limpiarCacheInventario() {
   cacheProyecto.clear();
   cacheLocal = null;
   cacheProyectosApi = null;
+  pausaCatalogo = null;
 }
 
 // ───────────────────────── fuentes ─────────────────────────
-async function desdeApi(canonico: string, signal?: AbortSignal): Promise<InventorySnapshot> {
-  if (!cacheProyectosApi || !fresco(cacheProyectosApi.fetchedAt)) {
-    const dp = await fetchJson(`${API_BASE}/proyectos`, signal);
-    if (!isRecord(dp) || !Array.isArray(dp.proyectos)) throw new Error('Respuesta de proyectos inválida');
-    cacheProyectosApi = { data: dp.proyectos.filter(isRecord), fetchedAt: Date.now() };
+async function desdeApi(canonico: string, signal?: AbortSignal, forzar = false): Promise<InventorySnapshot> {
+  if (forzar || !cacheProyectosApi || !fresco(cacheProyectosApi.fetchedAt)) {
+    if (!forzar && pausaCatalogo && Date.now() < pausaCatalogo.hasta) throw new Error(pausaCatalogo.error);
+    try {
+      const dp = await fetchJson(`${API_BASE}/proyectos`, signal);
+      if (!isRecord(dp) || !Array.isArray(dp.proyectos)) throw new Error('Respuesta de proyectos inválida');
+      cacheProyectosApi = { data: dp.proyectos.filter(isRecord), fetchedAt: Date.now() };
+      pausaCatalogo = null;
+    } catch (e) {
+      if (!signal?.aborted && (e as Error)?.name !== 'AbortError')
+        pausaCatalogo = { hasta: Date.now() + 60000, error: (e as Error)?.message || 'API no disponible' };
+      throw e;
+    }
   }
-  const p = cacheProyectosApi.data.find((x) => resolveProjectId(x.proyecto) === canonico);
+  const candidatos = cacheProyectosApi.data.filter((x) => resolveProjectId(valorCampo(x, 'proyecto', 'nombre_proyecto')) === canonico);
+  if (candidatos.length > 1) throw new Error('Proyecto ambiguo en API');
+  const p = candidatos[0];
   if (!p || p.project_id === undefined || p.project_id === null) throw new Error('Proyecto no encontrado en API');
   const dl = await fetchJson(`${API_BASE}/lotes?project_id=${encodeURIComponent(String(p.project_id))}`, signal);
   if (!isRecord(dl) || !Array.isArray(dl.lotes)) throw new Error('Respuesta de lotes inválida');
@@ -1957,20 +2016,26 @@ async function desdeApi(canonico: string, signal?: AbortSignal): Promise<Invento
    * y /lotes devuelve exactamente esa cantidad. Solo si NINGUNA fila trae estado y el conteo coincide con
    * `lotes_libres` se consideran LIBRES; si no coincide, siguen sin estado (no cotizables para asesores).
    */
-  const sinEstado = filas.every((r) => String(r.estado ?? '').trim() === '');
-  const libresApi = typeof p.lotes_libres === 'number' ? p.lotes_libres : NaN;
-  const conteoRespalda = sinEstado && filas.length > 0 && libresApi === filas.length;
-  const lotes = dedupe(
-    filas.map((r) => mapearLote(r, canonico, true, conteoRespalda ? 'LIBRE' : '')).filter((l): l is LoteData => l !== null)
-  );
+  const sinEstado = filas.every((r) => !estadoFila(r));
+  const conteoRaw = valorCampo(p, 'lotes_libres');
+  const libresApi = conteoRaw === undefined ? NaN : Number(conteoRaw);
+  const validados = filas.map((r) => mapearLote(r, canonico, true)).filter((l): l is LoteData => l !== null);
+  const unicos = dedupe(validados);
+  if (filas.length !== dl.lotes.length || validados.length !== filas.length || unicos.length !== filas.length)
+    throw new Error('API: filas inválidas o duplicadas; inventario no verificable');
+  if (!filas.length && libresApi !== 0) throw new Error('API: inventario vacío incompatible con el conteo');
+  const conteoRespalda = API_SOLO_LIBRES && sinEstado && filas.length > 0 && libresApi === filas.length;
+  if (sinEstado && filas.length > 0 && !conteoRespalda) throw new Error('API: falta estado explícito; confirmar contrato de lotes libres');
+  const lotes = conteoRespalda ? unicos.map((l) => ({ ...l, estado: 'LIBRE' })) : unicos;
+
   return {
     proyecto: canonico, lotes, source: 'api', fetchedAt: Date.now(),
     estadoOrigen: conteoRespalda ? 'conteo_api' : 'campo'
   };
 }
 
-async function cargarLocal(signal?: AbortSignal) {
-  if (cacheLocal && fresco(cacheLocal.fetchedAt)) return cacheLocal;
+async function cargarLocal(signal?: AbortSignal, forzar = false) {
+  if (!forzar && cacheLocal && fresco(cacheLocal.fetchedAt)) return cacheLocal;
   let data: unknown;
   let source: InventorySource = 'local';
   try {
@@ -1986,17 +2051,18 @@ async function cargarLocal(signal?: AbortSignal) {
   return cacheLocal;
 }
 
-async function desdeLocal(canonico: string, signal?: AbortSignal): Promise<InventorySnapshot> {
-  const base = await cargarLocal(signal);
+async function desdeLocal(canonico: string, signal?: AbortSignal, forzar = false): Promise<InventorySnapshot> {
+  const base = await cargarLocal(signal, forzar);
   const lotes = dedupe(
     base.rows
       .filter((r) => {
-        const nombre = String(getSafeVal(r, 'proyecto') ?? '').trim().toUpperCase();
+        const nombre = String(valorCampo(r, 'proyecto', 'nombre_proyecto') ?? '').trim().toUpperCase();
         return !EXCLUIDOS_LOCAL.includes(nombre) && resolveProjectId(nombre) === canonico;
       })
       .map((r) => mapearLote(r, canonico, false))
       .filter((l): l is LoteData => l !== null)
   );
+  if (!lotes.length) throw new Error('El respaldo no contiene lotes válidos para este proyecto');
   return { proyecto: canonico, lotes, source: base.source, fetchedAt: base.fetchedAt };
 }
 
@@ -2022,20 +2088,21 @@ export async function cargarInventario(
   if (previo && !forzar && fresco(previo.fetchedAt)) return { snapshot: previo, degradado: false };
 
   const orden: Array<'api' | 'local'> = preferida === 'api' ? ['api', 'local'] : ['local'];
-  let ultimoError = '';
+  const errores: string[] = [];
   for (const fuente of orden) {
     try {
-      const snap = fuente === 'api' ? await desdeApi(canonico, signal) : await desdeLocal(canonico, signal);
+      const snap = fuente === 'api' ? await desdeApi(canonico, signal, forzar) : await desdeLocal(canonico, signal, forzar);
       cacheProyecto.set(`${fuente}:${canonico}`, snap);
       if (fuente === preferida) cacheProyecto.set(ck, snap);
-      return { snapshot: snap, degradado: fuente !== preferida };
+      return { snapshot: snap, degradado: fuente !== preferida, error: errores.join(' · ') || undefined };
     } catch (e) {
       if (signal?.aborted || (e as Error)?.name === 'AbortError') throw e;
-      ultimoError = (e as Error)?.message || 'Error de red';
+      errores.push(`${fuente === 'api' ? 'API' : 'Respaldo'}: ${(e as Error)?.message || 'Error de red'}`);
     }
   }
-  if (previo) return { snapshot: previo, degradado: true, error: ultimoError };
-  throw new Error(ultimoError || 'No se pudo cargar el inventario');
+  const respaldo = previo ?? cacheProyecto.get(`local:${canonico}`);
+  if (respaldo) return { snapshot: respaldo, degradado: true, error: errores.join(' · ') };
+  throw new Error(errores.join(' · ') || 'No se pudo cargar el inventario');
 }
 
 /** ¿La fuente informa estado de los lotes? Si ninguno lo trae, no se puede verificar disponibilidad. */
@@ -2778,6 +2845,7 @@ export function useInventory(canonico: string | null, preferida: 'api' | 'local'
   const [degradado, setDegradado] = useState(false);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
+  const ultimoTick = useRef(0);
 
   useEffect(() => {
     if (!activo || !canonico) {
@@ -2788,8 +2856,11 @@ export function useInventory(canonico: string | null, preferida: 'api' | 'local'
     const ac = new AbortController();
     setEstado('cargando');
     setError('');
-    setSnapshot(null);
-    cargarInventario(canonico, preferida, ac.signal, tick > 0)
+    setDegradado(false);
+    setSnapshot((s) => s?.proyecto === canonico ? s : null);
+    const forzar = tick !== ultimoTick.current;
+    ultimoTick.current = tick;
+    cargarInventario(canonico, preferida, ac.signal, forzar)
       .then((r) => {
         if (ac.signal.aborted) return;
         setSnapshot(r.snapshot);
@@ -2799,6 +2870,8 @@ export function useInventory(canonico: string | null, preferida: 'api' | 'local'
       })
       .catch((e: Error) => {
         if (ac.signal.aborted || e?.name === 'AbortError') return;
+        setSnapshot(null);
+        setDegradado(true);
         setError(e?.message || 'No se pudo cargar el inventario.');
         setEstado('error');
       });
@@ -2806,7 +2879,8 @@ export function useInventory(canonico: string | null, preferida: 'api' | 'local'
   }, [canonico, preferida, activo, tick]);
 
   const recargar = useCallback(() => setTick((t) => t + 1), []);
-  return { snapshot, estado, degradado, error, recargar };
+  const visible = activo && snapshot?.proyecto === canonico ? snapshot : null;
+  return { snapshot: visible, estado: activo && canonico && snapshot && !visible ? 'cargando' as const : estado, degradado, error, recargar };
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -2979,9 +3053,11 @@ export function useCotizador(rol: Rol | null) {
     [lotesProyecto, esAdmin]
   );
   const tieneInventario = lotesProyecto.length > 0;
-  const modoCatalogo = tieneInventario && !modoManual;
-  const puedeManual = esAdmin || !tieneInventario;
-  const desactualizado = inv.snapshot ? inventarioDesactualizado(inv.snapshot) : false;
+  const modoCatalogo = !modoManual && (!esAdmin || tieneInventario || inv.estado === 'cargando');
+  const puedeManual = esAdmin;
+  const [ahoraInventario, setAhoraInventario] = useState(Date.now);
+  useEffect(() => { const t = window.setInterval(() => setAhoraInventario(Date.now()), 30000); return () => window.clearInterval(t); }, []);
+  const desactualizado = inv.snapshot ? inventarioDesactualizado(inv.snapshot, ahoraInventario) : false;
 
   const uvs = useMemo(() => [...new Set(lotesVisibles.map((l) => l.uv))].sort(sortAlphaNum), [lotesVisibles]);
   const mzns = useMemo(
@@ -2999,6 +3075,7 @@ export function useCotizador(rol: Rol | null) {
   const estadoLote = loteActual?.estado ?? '';
   const loteNoCotizable = !!loteActual && !esCotizable(loteActual.estado);
   const operacionEspecial = loteNoCotizable && esAdmin;
+  useEffect(() => { setOpEspecialOk(false); }, [loteActual?.id, estadoLote]);
 
   // ───────── acciones ─────────
   const limpiarLote = useCallback(() => {
@@ -3038,6 +3115,7 @@ export function useCotizador(rol: Rol | null) {
   };
 
   const seleccionarLote = useCallback((l: LoteData) => {
+    setModoManual(false);
     setUv(l.uv); setMzn(l.mzn); setLote(l.lote);
     setSuperficie(String(l.superficie));
     setPrecio(String(l.precio));
@@ -3071,13 +3149,17 @@ export function useCotizador(rol: Rol | null) {
 
   // Si el lote seleccionado desaparece del inventario visible (p. ej. cambió su estado), se limpia.
   useEffect(() => {
-    if (modoCatalogo && lote && !loteActual) limpiarLote();
-  }, [modoCatalogo, lote, loteActual, limpiarLote]);
+    if (inv.estado !== 'listo' || !modoCatalogo || !lote) return;
+    if (!loteActual || (!esAdmin && !esCotizable(loteActual.estado))) { limpiarLote(); return; }
+    if (superficie !== String(loteActual.superficie)) setSuperficie(String(loteActual.superficie));
+    if (precio !== String(loteActual.precio)) setPrecio(String(loteActual.precio));
+    if (categoria !== loteActual.categoria) setCategoria(loteActual.categoria);
+  }, [inv.estado, modoCatalogo, lote, loteActual, esAdmin, limpiarLote, superficie, precio, categoria]);
 
   // ───────── entrada a la cotización ─────────
   const tc = parseDecimal(tcInput);
-  const sup = parseDecimal(superficie) || 0;
-  const pm2 = parseDecimal(precio) || 0;
+  const sup = modoCatalogo ? loteActual?.superficie ?? 0 : parseDecimal(superficie) || 0;
+  const pm2 = modoCatalogo ? loteActual?.precio ?? 0 : parseDecimal(precio) || 0;
   const aniosN = Number(anios) || 0;
   const inicialValor = parseDecimal(modoInicial === 'porcentaje' ? inicialPct : inicialMonto);
   const descManualN = descManual.trim() === '' ? null : parseDecimal(descManual);
@@ -3098,7 +3180,7 @@ export function useCotizador(rol: Rol | null) {
     diasLiquidacion: diasLiq,
     descuentoManualPct: descManualN !== null && Number.isFinite(descManualN) ? descManualN : descManualN === null ? null : NaN
   };
-  const key = JSON.stringify([{ ...input, cliente: '' }, fechaBolivia()]);
+  const key = JSON.stringify([{ ...input, cliente: '' }, fechaBolivia(), inv.snapshot?.source, inv.snapshot?.fetchedAt, inv.degradado, desactualizado]);
 
   /** Vista previa viva (no es la cotización oficial). */
   const preview: PriceResult | null = useMemo(() => {
@@ -3121,10 +3203,11 @@ export function useCotizador(rol: Rol | null) {
   const cotizar = useCallback((): { ok: boolean; mensaje?: string } => {
     setIntentoCotizar(true);
     const fallos: string[] = [];
+    if (inv.estado === 'cargando' && modoCatalogo) fallos.push('Espera la sincronización del inventario.');
     if (modoCatalogo && !loteActual) fallos.push('Selecciona un lote del inventario.');
     if (loteNoCotizable && !esAdmin) fallos.push(`El lote está ${estadoLote || 'sin estado'}: no se puede cotizar.`);
     if (operacionEspecial && !opEspecialOk) fallos.push('Confirma la operación especial para cotizar un lote no disponible.');
-    if (!modoCatalogo && !esAdmin && tieneInventario) fallos.push('Con inventario disponible, la captura manual no está permitida.');
+    if (!modoCatalogo && !esAdmin) fallos.push('La captura manual está reservada a dirección.');
     if (modalidad === 'credito' && !Number.isFinite(input.inicialValor)) fallos.push('Ingresa la cuota inicial.');
     if (!lote.trim()) fallos.push('Indica el lote.');
     if (fallos.length) {
@@ -3137,7 +3220,7 @@ export function useCotizador(rol: Rol | null) {
       return { ok: false, mensaje: r.errors[0] };
     }
     const q = r.quotation;
-    if (desactualizado) q.advertencias.push('El inventario está desactualizado: confirma la disponibilidad antes de comprometer la venta.');
+    if (desactualizado || inv.degradado) q.advertencias.push('Inventario de respaldo o no actualizado: cotización referencial; confirma estado y precio con la empresa antes de comprometer la venta.');
     setErrores([]);
     setQuotation({ key, q });
     registrarAuditoria('cotizacion_generada', rol ?? undefined, {
@@ -3151,7 +3234,7 @@ export function useCotizador(rol: Rol | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input, key, modoCatalogo, loteActual, loteNoCotizable, esAdmin, estadoLote, operacionEspecial, opEspecialOk, tieneInventario, desactualizado, rol]);
 
-  const vigenteBase = quotation && quotation.key === key ? quotation.q : null;
+  const vigenteBase = quotation && quotation.key === key && inv.estado !== 'cargando' && (esAdmin || (!!loteActual && esCotizable(loteActual.estado))) ? quotation.q : null;
   const vigente = useMemo(
     () => (vigenteBase ? { ...vigenteBase, input: { ...vigenteBase.input, cliente } } : null),
     [vigenteBase, cliente]
@@ -3168,7 +3251,7 @@ export function useCotizador(rol: Rol | null) {
     regional, setRegional, proyecto, setProyecto, proyectoPersonalizado, setProyectoPersonalizado,
     usarApi, setUsarApi, canon,
     // inventario
-    inv, lotesProyecto, lotesVisibles, tieneInventario, modoCatalogo, puedeManual, modoManual, setModoManual,
+    inv, lotesProyecto, lotesVisibles, tieneInventario, modoCatalogo, puedeManual, modoManual, setModoManual: (v: boolean) => { if (esAdmin) { limpiarLote(); setModoManual(v); } },
     desactualizado, uvs, mzns, lotes, loteActual, estadoLote, loteNoCotizable, operacionEspecial,
     opEspecialOk, setOpEspecialOk,
     // formulario
@@ -3346,7 +3429,7 @@ function SearchPanel({ c, onElegir }: { c: Cotizador; onElegir: (x: Candidato) =
   }, [c.regional, c.usarApi, c.esAdmin]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
-  useEffect(() => { if (regionalCargada && regionalCargada !== c.regional) setRegionales([]); }, [c.regional, regionalCargada]);
+  useEffect(() => { abortRef.current?.abort(); setRegionales([]); setRegionalCargada(''); setCargando(false); }, [c.regional, c.usarApi, c.esAdmin]);
 
   const base = alcance === 'proyecto' ? delProyecto : regionalCargada === c.regional ? regionales : [];
   const resultados = useMemo(() => buscarLotes(base, filtros, orden, c.tc), // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3594,7 +3677,7 @@ function SelectOscuro({ valor, onCambio, opciones, etiqueta, ancho }: {
 export function MenuConfiguracion({ c, rol, onSalir, compacto }: { c: Cotizador; rol: Rol; onSalir: () => void; compacto?: boolean }) {
   const tc = estadoTc(c.tcInput);
   const snap = c.inv.snapshot;
-  const hora = snap ? new Date(snap.fetchedAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }) : '';
+  const hora = snap ? new Date(snap.fetchedAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz' }) : '';
   return (
     <div className="space-y-4 text-[13px]">
       {compacto && (
@@ -3631,7 +3714,7 @@ export function MenuConfiguracion({ c, rol, onSalir, compacto }: { c: Cotizador;
           ))}
         </div>
         <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-white/60">
-          <span className="truncate">{c.inv.estado === 'cargando' ? 'Sincronizando…' : snap ? `${snap.lotes.length.toLocaleString('es-BO')} lotes · ${hora}` : c.inv.estado === 'error' ? 'Sin conexión' : '—'}</span>
+          <span className="truncate">{c.inv.estado === 'cargando' ? 'Sincronizando…' : snap ? `${snap.lotes.length.toLocaleString('es-BO')} lotes · leído ${hora}` : c.inv.estado === 'error' ? 'Sin conexión' : '—'}</span>
           <button type="button" onClick={c.inv.recargar} className="h-8 px-2.5 rounded-lg border border-white/10 text-white/80 hover:text-white flex items-center gap-1.5">
             <RefreshCw className="w-3.5 h-3.5" /> Actualizar
           </button>
@@ -3859,7 +3942,9 @@ export function whatsappText(q: Quotation): string {
   const pie =
     `\n📅 *Cotización del ${fechaLegible(q.fechaCotizacion)}* · TC referencial Bs ${formatMoney(q.tc)} (autorizado el ${fechaLegible(q.tcFechaAutorizacion)})\n` +
     `_${AVISO_BS}_\n` +
-    `_Precios y condiciones sujetos a disponibilidad del lote y a la vigencia de la campaña._`;
+    `_Precios y condiciones sujetos a disponibilidad del lote y a la vigencia de la campaña._` +
+    (q.advertencias.some((a) => a.startsWith('Inventario de respaldo')) || i.origenDatos === 'manual'
+      ? '\n⚠️ _Cotización referencial. Disponibilidad y precio pendientes de confirmación._' : '');
 
   if (i.modalidad === 'contado') {
     return (
@@ -3948,7 +4033,7 @@ function PasoTerreno({ c, onVerMapa, ubicable }: { c: Cotizador; onVerMapa: () =
   const sinEstados = snap ? !fuenteInformaEstado(snap.lotes) : false;
   const tc = parseDecimal(c.tcInput);
   const lista = (parseDecimal(c.superficie) || 0) * (parseDecimal(c.precio) || 0);
-  const manual = !c.modoCatalogo;
+  const manual = !c.modoCatalogo && c.puedeManual;
 
   return (
     <div className="space-y-3">
@@ -3965,10 +4050,13 @@ function PasoTerreno({ c, onVerMapa, ubicable }: { c: Cotizador; onVerMapa: () =
       {c.inv.estado === 'error' && (
         <Aviso tono="error" titulo="No se pudo cargar el inventario" accion={
           <BotonSecundario type="button" onClick={c.inv.recargar} className="!h-9"><RefreshCw className="w-4 h-4" />Reintentar</BotonSecundario>
-        }>{c.inv.error || 'Sin conexión.'} {!c.esAdmin && 'La cotización manual saldrá marcada como no verificada.'}</Aviso>
+        }>{c.inv.error || 'Sin conexión.'} {!c.esAdmin && 'No se habilita captura manual sin inventario.'}</Aviso>
       )}
-      {c.inv.degradado && snap && <Aviso tono="aviso">La API no respondió; se usa el respaldo {snap.source === 'local' ? 'lotes.json' : 'GitHub'}.</Aviso>}
-      {c.desactualizado && <Aviso tono="aviso" titulo="Inventario desactualizado">Actualiza y confirma la disponibilidad antes de comprometer la venta.</Aviso>}
+      {snap && c.inv.estado === 'listo' && <Aviso tono={snap.source === 'api' && !c.inv.degradado && !c.desactualizado ? 'neutro' : 'aviso'} accion={
+        <BotonSecundario type="button" onClick={c.inv.recargar} className="!h-9"><RefreshCw className="w-4 h-4" />Actualizar</BotonSecundario>
+      }>{snap.source === 'api' && !c.inv.degradado && !c.desactualizado ? 'Inventario API' : snap.source === 'api' ? 'API: copia en memoria, no verificada en vivo' : `Respaldo ${snap.source === 'local' ? 'lotes.json' : 'GitHub'} · disponibilidad referencial`} · {snap.lotes.length} lotes · leído {new Date(snap.fetchedAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/La_Paz' })}.
+      {c.inv.error && <span className="block mt-1">{c.inv.error}</span>}
+      {c.desactualizado && <span className="block mt-1">Confirma vigencia, precio y disponibilidad antes de comprometer la venta.</span>}</Aviso>}
       {sinEstados && <Aviso tono="error">La fuente no informa el estado de los lotes: no se muestran lotes a asesores.</Aviso>}
 
       {/* Lote seleccionado */}
@@ -4415,7 +4503,8 @@ function PasoResultado({ c, q, onAviso, onEditar, onNueva }: {
 function CotizadorPasos({ c, paso, setPaso, onAviso, onVerMapa, ubicable }: {
   c: Cotizador; paso: Paso; setPaso: (p: Paso) => void; onAviso: (m: string) => void; onVerMapa: () => void; ubicable: boolean;
 }) {
-  const terrenoListo = (parseDecimal(c.superficie) || 0) > 0 && (parseDecimal(c.precio) || 0) > 0 && !!c.lote.trim()
+  const terrenoListo = (c.modoCatalogo ? !!c.loteActual && c.loteActual.superficie > 0 && c.loteActual.precio > 0 : (parseDecimal(c.superficie) || 0) > 0 && (parseDecimal(c.precio) || 0) > 0) && !!c.lote.trim()
+    && c.inv.estado !== 'cargando' && (c.esAdmin || (c.modoCatalogo && !!c.loteActual))
     && (!c.loteNoCotizable || (c.operacionEspecial && c.opEspecialOk));
   const puede = (n: Paso) => n === 1 || (n === 2 && terrenoListo) || (n === 3 && !!c.quotation);
   const pasoReal: Paso = paso === 3 && !c.quotation ? (terrenoListo ? 2 : 1) : paso === 2 && !terrenoListo ? 1 : paso;
@@ -5179,6 +5268,7 @@ function Principal({ rol, onSalir }: { rol: Rol; onSalir: () => void }) {
 
   // Desde el mapa: en móvil la hoja queda compacta (el resumen muestra el lote) para no tapar su ubicación.
   const elegirLote = useCallback((l: LoteData) => {
+    if (!c.esAdmin && !esCotizable(l.estado)) { setAviso('Lote no disponible.'); return; }
     c.seleccionarLote(l);
     setPestana('cotizar');
     setPaso(1);
@@ -5191,7 +5281,7 @@ function Principal({ rol, onSalir }: { rol: Rol; onSalir: () => void }) {
     setPestana('cotizar');
     setPaso(1);
     if (x.opcion === c.proyecto) {
-      const l = c.lotesProyecto.find((y) => y.id === x.lote.id);
+      const l = c.lotesVisibles.find((y) => y.id === x.lote.id);
       if (l) { c.seleccionarLote(l); setEnfocar((n) => n + 1); return; }
     }
     if (x.opcion !== c.proyecto) c.setProyecto(x.opcion);
@@ -5200,7 +5290,7 @@ function Principal({ rol, onSalir }: { rol: Rol; onSalir: () => void }) {
 
   useEffect(() => {
     if (!pendiente || c.proyecto !== pendiente.opcion) return;
-    const l = c.lotesProyecto.find((x) => x.id === pendiente.loteId);
+    const l = c.lotesVisibles.find((x) => x.id === pendiente.loteId);
     if (l) { c.seleccionarLote(l); setPendiente(null); setEnfocar((n) => n + 1); }
     else if (c.inv.estado === 'listo' || c.inv.estado === 'error') { setPendiente(null); setAviso('El lote ya no figura en el inventario actualizado.'); }
   }, [pendiente, c]);
@@ -5254,11 +5344,13 @@ function Principal({ rol, onSalir }: { rol: Rol; onSalir: () => void }) {
 
   const mapa = (
     <MapView
+      key={c.canon ?? nombreProyecto}
       proyecto={c.canon ?? nombreProyecto}
       etiquetaProyecto={nombreProyecto}
       lotes={c.lotesProyecto}
       lotesBusqueda={c.lotesVisibles}
       esAdmin={c.esAdmin}
+      inventarioReferencial={c.desactualizado || c.inv.degradado || c.inv.estado !== 'listo'}
       loteSel={c.loteActual}
       onSeleccionarLote={elegirLote}
       onAviso={avisar}
