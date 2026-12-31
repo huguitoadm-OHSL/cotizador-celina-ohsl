@@ -1,9 +1,9 @@
 // ════════════════════════════════════════════════════════════════════════════
-// CELINA QUANTUM 4.5 · INVENTARIO GITHUB + LOTES NUMERADOS — archivo único (reemplaza src/App.tsx)
-// Actualización 30/12/2026: inventario GitHub, colores cartográficos vivos y numeración de lotes. Build final pendiente en el repositorio original.
+// CELINA QUANTUM 4.6 · INVENTARIO GITHUB + CUOTAS INICIALES — archivo único (reemplaza src/App.tsx)
+// Actualización 30/12/2026: inventario y cuotas iniciales desde GitHub, colores vivos y numeración de lotes. Build final pendiente en el repositorio original.
 //
 // Dependencias: las mismas de v3.0/4.0 (react, react-map-gl 7 /maplibre, maplibre-gl 4, lucide-react, Tailwind).
-// Inventario exclusivo: public/lotes.json del repositorio GitHub. Conserva los planos GeoJSON de public/.
+// Inventario: public/lotes.json; cuotas: public/cuotas_globales.json del mismo repositorio GitHub. Conserva los planos GeoJSON de public/.
 // Los estilos globales (incluida la corrección de la franja lateral heredada de la plantilla de Vite)
 // van dentro de este archivo: no hace falta tocar index.css ni App.css.
 //
@@ -197,7 +197,11 @@ export interface LoteData {
   api_initial_tipo: string;
   api_initial_pct: number;
   api_initial_valor: number;
-}
+  /** Regla de inicial leída del catálogo GitHub y vinculada inequívocamente. */
+  cuotaCatalogo?: ReglaCuotaInicial;
+} 
+
+export type ReglaCuotaInicial = { tipo: 'porcentaje' | 'monto'; valor: number };
 
 export type InventorySource = 'github';
 
@@ -205,6 +209,7 @@ export interface InventorySnapshot {
   proyecto: string;
   lotes: LoteData[];
   source: InventorySource;
+  errorCuotas?: string;
   /** Epoch ms en que se obtuvo el dato. */
   fetchedAt: number;
 }
@@ -1798,7 +1803,7 @@ export const PROYECTOS_IDENTIDAD_PENDIENTE: Record<string, string> = {
 };
 
 /**
- * ¿El porcentaje de inicial parametrizado en el lote (API) es un mínimo obligatorio?
+ * ¿El porcentaje de inicial parametrizado en el catálogo es un mínimo obligatorio?
  * No está confirmado → false. Si el propietario lo confirma, cambiar a true.
  */
 export const INICIAL_DEL_LOTE_ES_MINIMO_OBLIGATORIO = false;
@@ -1892,6 +1897,8 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 // ══════════════════════════════════════════════════════════════════════
 const GITHUB_RAW =
   'https://raw.githubusercontent.com/huguitoadm-OHSL/cotizador-celina-ohsl/main/public/lotes.json';
+const GITHUB_CUOTAS =
+  'https://raw.githubusercontent.com/huguitoadm-OHSL/cotizador-celina-ohsl/main/public/cuotas_globales.json';
 const EXCLUIDOS_LOCAL = ['CELINA 1', 'CELINA 2', 'PARAÍSO DEL NORTE'];
 
 // ───────────────────────── estado ─────────────────────────
@@ -2000,9 +2007,55 @@ function dedupe(lotes: LoteData[]): LoteData[] {
   return [...vistos.values()].filter((l) => !ambiguos.has(l.id));
 }
 
+// ───────────────────────── catálogo de cuotas iniciales ─────────────────────────
+/** Toma exclusivamente el contrato del archivo CESI: dólares y porcentaje o monto fijo. */
+function numeroCuota(raw: unknown): number {
+  const t = String(raw ?? '').trim();
+  if (!/^(?:\$\s*)?\d+(?:[.,]\d+)*(?:\s*%)?$/.test(t)) return NaN;
+  return extractNumber(t);
+}
+const claveCuota = (proyecto: string, categoria: string, precio: number) =>
+  JSON.stringify([proyecto, normalizeProjectName(categoria), round2(precio)]);
+
+/** Duplicados idénticos son válidos; una regla contradictoria o incompleta no se asigna. */
+export function indexarCuotas(data: unknown): Map<string, ReglaCuotaInicial | null> {
+  if (!Array.isArray(data) || !data.length || !data.every(isRecord)) {
+    throw new Error('cuotas_globales.json vacío o inválido');
+  }
+  const index = new Map<string, ReglaCuotaInicial | null>();
+  let validas = 0;
+  for (const row of data) {
+    const proyecto = resolveProjectId(row['Proyecto']);
+    const categoria = String(row['Nombre'] ?? '').trim();
+    const precio = numeroCuota(row['Precio(mt2)']);
+    if (!proyecto || !categoria || !Number.isFinite(precio) || precio <= 0) continue;
+    const key = claveCuota(proyecto, categoria, precio);
+    const tipo = normalizeProjectName(row['Tipo de Cuota Inicial']);
+    const moneda = normalizeProjectName(row['Moneda']);
+    let regla: ReglaCuotaInicial | null = null;
+    if (moneda === 'DOLARES' && tipo === 'PORCENTUAL') {
+      const valor = numeroCuota(row['Cuota Inicial(%)']);
+      if (valor > 0 && valor <= 100) regla = { tipo: 'porcentaje', valor };
+    } else if (moneda === 'DOLARES' && tipo === 'FIJA') {
+      const valor = numeroCuota(row['Cuota Inicial(Fija)']);
+      if (valor > 0 && Number.isFinite(valor)) regla = { tipo: 'monto', valor: round2(valor) };
+    }
+    if (regla) validas++;
+    if (!index.has(key)) index.set(key, regla);
+    else if (JSON.stringify(index.get(key)) !== JSON.stringify(regla)) index.set(key, null);
+  }
+  if (!validas) throw new Error('cuotas_globales.json no contiene reglas utilizables');
+  return index;
+}
+
+export function vincularCuota(lote: LoteData, index: Map<string, ReglaCuotaInicial | null>): LoteData {
+  const cuotaCatalogo = index.get(claveCuota(lote.proyecto, lote.categoria, lote.precio)) ?? undefined;
+  return { ...lote, cuotaCatalogo };
+}
+
 // ───────────────────────── caché ─────────────────────────
 const cacheProyecto = new Map<string, InventorySnapshot>();
-let cacheGitHub: { rows: Record<string, unknown>[]; fetchedAt: number } | null = null;
+let cacheGitHub: { rows: Record<string, unknown>[]; fetchedAt: number; cuotas: Map<string, ReglaCuotaInicial | null>; errorCuotas?: string } | null = null;
 
 const fresco = (t: number, ttl = INVENTARIO_TTL_MS) => Date.now() - t < ttl;
 
@@ -2019,11 +2072,21 @@ export function limpiarCacheInventario() {
 async function cargarGitHub(signal?: AbortSignal, forzar = false) {
   if (signal?.aborted) throw abortado();
   if (!forzar && cacheGitHub && fresco(cacheGitHub.fetchedAt)) return cacheGitHub;
-  const data = await fetchJson(`${GITHUB_RAW}?t=${Date.now()}`, signal, 1);
+  const instante = Date.now();
+  // El catálogo es complementario: si falta, no se pierde el inventario.
+  const [data, resultadoCuotas] = await Promise.all([
+    fetchJson(`${GITHUB_RAW}?t=${instante}`, signal, 1),
+    fetchJson(`${GITHUB_CUOTAS}?t=${instante}`, signal, 0)
+      .then((d) => ({ cuotas: indexarCuotas(d), errorCuotas: undefined as string | undefined }))
+      .catch((e: Error) => {
+        if (signal?.aborted || e?.name === 'AbortError') throw e;
+        return { cuotas: new Map<string, ReglaCuotaInicial | null>(), errorCuotas: e?.message || 'No se pudo leer el catálogo' };
+      })
+  ]);
   if (!Array.isArray(data) || !data.length || !data.every(isRecord))
     throw new Error('lotes.json de GitHub vacío o inválido');
   if (signal?.aborted) throw abortado();
-  const base = { rows: data, fetchedAt: Date.now() };
+  const base = { rows: data, fetchedAt: Date.now(), ...resultadoCuotas };
   cacheGitHub = base;
   // Una lectura nueva invalida los índices por proyecto del archivo anterior.
   cacheProyecto.clear();
@@ -2040,9 +2103,10 @@ async function desdeGitHub(canonico: string, signal?: AbortSignal, forzar = fals
       })
       .map((r) => mapearLote(r, canonico))
       .filter((l): l is LoteData => l !== null)
+      .map((l) => vincularCuota(l, base.cuotas))
   );
   if (!lotes.length) throw new Error('El inventario de GitHub no contiene lotes válidos para este proyecto');
-  return { proyecto: canonico, lotes, source: 'github', fetchedAt: base.fetchedAt };
+  return { proyecto: canonico, lotes, source: 'github', fetchedAt: base.fetchedAt, errorCuotas: base.errorCuotas };
 }
 
 export interface CargaInventario {
@@ -2962,21 +3026,15 @@ export function cerrarSesion(rol?: Rol) {
 const sortAlphaNum = (a: string, b: string) =>
   String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 
-/** % de inicial parametrizado del lote (misma lógica de v3.0). */
-function inicialParametrizado(l: LoteData) {
+/** Conserva la base de cálculo histórica (precio de lista) para la sugerencia. */
+export function inicialParametrizado(l: LoteData) {
   const precio = l.superficie * l.precio;
-  let monto = l.api_cuota_inicial || 0;
-  let pct = 0;
-  if (l.api_initial_tipo === '2' && l.api_initial_pct > 0) {
-    monto = Math.ceil((precio * l.api_initial_pct) / 100);
-    pct = l.api_initial_pct;
-  } else if (l.api_initial_tipo === '1' && l.api_initial_valor > 0) {
-    monto = Math.round(l.api_initial_valor);
-    pct = precio > 0 ? (monto / precio) * 100 : 0;
-  } else if (monto > 0 && precio > 0) {
-    pct = (monto / precio) * 100;
+  const regla = l.cuotaCatalogo;
+  if (!regla || !(precio > 0)) return { monto: 0, pct: 0 };
+  if (regla.tipo === 'porcentaje') {
+    return { monto: Math.ceil(precio * regla.valor / 100), pct: regla.valor };
   }
-  return { monto, pct };
+  return { monto: regla.valor, pct: regla.valor / precio * 100 };
 }
 
 export function useCotizador(rol: Rol | null) {
@@ -3091,7 +3149,7 @@ export function useCotizador(rol: Rol | null) {
     setDescManual('');
     const ini = inicialParametrizado(l);
     setInicialParamPct(ini.pct > 0 ? ini.pct : 0);
-    if (ini.monto > 0) {
+    if (ini.monto > 0 && ini.monto < l.superficie * l.precio) {
       setModoInicial('monto');
       setInicialMonto(String(ini.monto));
       setInicialPct('');
@@ -3122,6 +3180,18 @@ export function useCotizador(rol: Rol | null) {
     if (precio !== String(loteActual.precio)) setPrecio(String(loteActual.precio));
     if (categoria !== loteActual.categoria) setCategoria(loteActual.categoria);
   }, [inv.estado, modoCatalogo, lote, loteActual, esAdmin, limpiarLote, superficie, precio, categoria]);
+
+  // Actualiza una sugerencia automática al recargar el catálogo, sin pisar una edición manual.
+  useEffect(() => {
+    if (!modoCatalogo || !loteActual || inv.estado !== 'listo' || !inicialSugerida) return;
+    const ini = inicialParametrizado(loteActual);
+    setInicialParamPct(ini.pct);
+    if (ini.monto > 0 && ini.monto < loteActual.superficie * loteActual.precio) {
+      setInicialMonto(String(ini.monto));
+    } else {
+      setInicialMonto(''); setInicialPct(''); setInicialSugerida(false);
+    }
+  }, [modoCatalogo, loteActual, inv.estado, inicialSugerida]);
 
   // ───────── entrada a la cotización ─────────
   const tc = parseDecimal(tcInput);
@@ -3225,7 +3295,10 @@ export function useCotizador(rol: Rol | null) {
     tcInput, setTcInput, tc, cliente, setCliente, modalidad, setModalidad,
     uv, mzn, lote, alCambiarUv, alCambiarMzn, alCambiarLote, setUv, setMzn, setLote,
     superficie, setSuperficie, precio, setPrecio, categoria, setCategoria, seleccionarLote,
-    modoInicial, setModoInicial, inicialPct, setInicialPct, inicialMonto, setInicialMonto, inicialSugerida,
+    modoInicial, setModoInicial,
+    inicialPct, setInicialPct: (v: string) => { setInicialSugerida(false); setInicialPct(v); },
+    inicialMonto, setInicialMonto: (v: string) => { setInicialSugerida(false); setInicialMonto(v); },
+    inicialSugerida,
     anios, setAnios, primerMes, setPrimerMes, diasLiq, setDiasLiq, descManual, setDescManual,
     // resultado
     preview, cotizar, quotation: vigente, errores, intentoCotizar
@@ -4226,7 +4299,20 @@ function PasoFinanciamiento({ c }: { c: Cotizador }) {
                 <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[#64748B]">%</span>
               </div>
             </div>
-            {c.inicialSugerida && c.modoInicial === 'monto' && <p className="mt-1.5 text-[11.5px] text-[#64748B]">Monto sugerido por el inventario del lote; puedes cambiarlo.</p>}
+            {c.modoCatalogo && c.loteActual && (
+              c.loteActual.cuotaCatalogo ? (
+                <p className="mt-1.5 text-[11.5px] text-[#64748B]">
+                  Cuota de referencia (catálogo): {c.loteActual.cuotaCatalogo.tipo === 'porcentaje'
+                    ? `${formatPct(c.loteActual.cuotaCatalogo.valor)} % del precio de lista`
+                    : `US$ ${formatMoney(c.loteActual.cuotaCatalogo.valor)}`}.
+                  {c.inicialSugerida ? ' Importe sugerido automáticamente; puedes ajustarlo según campaña.' : ' Confirma el importe y la modalidad antes de cotizar.'}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11.5px] text-[#9A5B06]">
+                  {c.inv.snapshot?.errorCuotas ? 'No se pudo leer el catálogo de cuotas.' : 'Sin coincidencia válida de cuota para proyecto, categoría y precio.'} Ingresa una inicial confirmada.
+                </p>
+              )
+            )}
           </div>
           <div>
             <Etiqueta ayuda={anios ? `${anios * 12} cuotas` : undefined}>Plazo en años</Etiqueta>
